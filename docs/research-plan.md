@@ -1,22 +1,81 @@
-# Research Plan
+# Phase 1 Research Protocol
 
-## Phase 1
+## Purpose
 
-Build a reproducible baseline trading system before introducing AI.
+Phase 1 will establish a reproducible quantitative trading baseline before any AI or machine-learning components are introduced. The objective is not to produce an impressive backtest, but to determine whether an apparent edge survives increasingly difficult attempts to disprove it.
 
-Initial scope:
+## Scope and data
 
-- Market: US equities / ETFs
-- Initial instruments: SPY, QQQ, IWM, DIA
-- Timeframe: 1-hour bars
-- Direction: Long / Cash
-- Leverage: None
-- Short selling: No
-- Options: No
-- AI models: None
-- Execution: Historical backtesting only
+- **Market universe:** SPY, QQQ, IWM, and DIA.
+- **Timeframe:** 1-hour bars.
+- Use appropriately adjusted price data and handle splits and dividends correctly.
+- Prevent future information from entering features, signals, execution, or evaluation. Use point-in-time data whenever it is relevant.
 
-## Objective
+## Baseline strategy
 
-Establish a trustworthy baseline against which future quantitative,
-machine-learning, Jev, and LLM components can be evaluated.
+For each instrument, calculate a 20-period exponential moving average (EMA) and a 100-period EMA. Hold a long position when the 20-period EMA is above the 100-period EMA; otherwise hold cash.
+
+The strategy is long-or-cash only. It uses no leverage, short selling, or options. The 20/100 EMA lengths are fixed in advance and must not be tuned after results are observed.
+
+## Signal and execution protocol
+
+- Calculate the signal only after hourly bar *t* has fully closed.
+- Execute the resulting trade at the open of the next available hourly bar, *t+1*.
+- Apply the configured spread, slippage, and other transaction-cost assumptions to that execution price.
+
+This one-bar separation is mandatory to prevent look-ahead bias.
+
+## Transaction costs
+
+Include transaction costs from the first backtest. Spread, slippage, and commissions must be explicit, configurable assumptions and deducted from results. Add configurable brokerage and foreign-exchange costs later wherever the selected venue, account, or instrument makes them relevant. Record every cost configuration with the experiment.
+
+## Experimental design
+
+Use walk-forward testing for development and evaluation. The Phase 1 historical periods are locked as:
+
+- **Development / walk-forward period:** 2016-01-01 through 2024-12-31.
+- **Final holdout period:** 2025-01-01 through 2026-09-30.
+
+Before the first backtest:
+
+1. Lock the walk-forward schedule and all training, validation, and test windows.
+2. Lock the primary evaluation statistic, transaction-cost assumptions, and execution convention.
+
+The final holdout must not be inspected or used for tuning until the development process is frozen. Evaluate it only after that point. Report results for all four ETFs; do not select an ETF, parameter, or model after seeing which result looks best.
+
+## Benchmarks and controls
+
+Compare every applicable experiment with:
+
+- Buy-and-hold SPY.
+- An exposure-matched SPY benchmark with approximately the same time in market as the tested strategy.
+- The fixed 20/100 EMA strategy defined above.
+
+Create randomized-entry control strategies that approximately preserve the tested strategy's trade count, holding-duration distribution, and market exposure. Run enough null simulations, with the simulation count and random-seed policy fixed before execution, to estimate normal random variation. Treat an improvement as meaningful evidence only when it exceeds the 95th percentile of the relevant null distribution. This threshold is evidence for further investigation, not proof of a durable edge.
+
+## Evaluation metrics
+
+Report, at minimum:
+
+- After-cost return
+- CAGR
+- Sharpe ratio
+- Sortino ratio
+- Maximum drawdown
+- Volatility
+- Time in market
+- Return per unit of exposure
+- Turnover
+- Number of trades
+
+Use consistent metric definitions and annualization conventions across the strategy, benchmarks, controls, walk-forward windows, and holdout.
+
+## Experiment registry and multiple comparisons
+
+Assign every experiment a sequential experiment ID before it runs. For each ID, record the hypothesis, configuration, data period, cost assumptions, and outcome. Failed and inconclusive experiments must remain documented, and the registry must state the total number of experiments performed. Never cherry-pick the best ETF, parameter, model, window, or reported result.
+
+## AI and risk policy
+
+No AI models are part of the initial baseline. Machine-learning, Jev, and LLM components may be introduced only after the baseline is established. More powerful models are not automatically better; every model must justify its inclusion through empirical improvement under this protocol.
+
+Risk controls must remain deterministic and independent of AI models.
