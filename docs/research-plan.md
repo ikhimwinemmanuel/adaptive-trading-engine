@@ -11,6 +11,12 @@ Phase 1 will establish a reproducible quantitative trading baseline before any A
 - Use appropriately adjusted price data and handle splits and dividends correctly.
 - Prevent future information from entering features, signals, execution, or evaluation. Use point-in-time data whenever it is relevant.
 
+## Phase 1 research session
+
+The regular US equities session is 09:30-16:00 ET. Because Alpaca hourly bars are clock-aligned, the bar starting at 09:00 ET mixes pre-market activity with the first 30 minutes of the regular session. The Phase 1 baseline therefore uses only the six complete hourly bars starting at 10:00, 11:00, 12:00, 13:00, 14:00, and 15:00 America/New_York. Bars starting at 09:00, 16:00, or any other extended-hours time are excluded.
+
+This rule is locked before the historical research dataset is downloaded. Session classification must convert timestamps with the `America/New_York` timezone rather than a fixed UTC offset so daylight saving time is handled correctly.
+
 ## Baseline strategy
 
 For each instrument, calculate a 20-period exponential moving average (EMA) and a 100-period EMA. Hold a long position when the 20-period EMA is above the 100-period EMA; otherwise hold cash.
