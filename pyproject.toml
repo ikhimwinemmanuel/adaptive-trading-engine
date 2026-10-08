@@ -3,7 +3,10 @@ name = "adaptive-trading-engine"
 version = "0.1.0"
 description = "Modular research and trading engine for testing quantitative and AI-assisted trading strategies."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "alpaca-py>=0.44.0,<1",
+    "python-dotenv>=1.2.1,<2",
+]
 
 [build-system]
 requires = ["setuptools>=68"]
