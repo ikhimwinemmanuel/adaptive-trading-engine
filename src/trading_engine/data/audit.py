@@ -4,18 +4,27 @@ import csv
 import hashlib
 import json
 from collections import Counter
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, timezone
 from math import isfinite
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+from trading_engine.data.session_filter import (
+    CALENDAR_LIBRARY,
+    CALENDAR_LIBRARY_VERSION,
+    NEW_YORK_TIMEZONE,
+    NYSE_CALENDAR_NAME,
+    RegularSession,
+    get_nyse_regular_sessions,
+    is_phase_one_session_start,
+    phase_one_bar_starts,
+)
 
 EXPECTED_SYMBOLS = ("SPY", "QQQ", "IWM", "DIA")
 CSV_FIELDS = ("symbol", "timestamp", "open", "high", "low", "close", "volume")
 PRICE_FIELDS = ("open", "high", "low", "close")
 NUMERIC_FIELDS = (*PRICE_FIELDS, "volume")
 HOLDOUT_START = datetime(2025, 1, 1, tzinfo=timezone.utc)
-ALLOWED_SESSION_HOURS = tuple(range(10, 16))
-NEW_YORK_TIMEZONE = "America/New_York"
 
 _REPOSITORY_ROOT = Path(__file__).parents[3]
 DEFAULT_CSV_PATH = (
@@ -59,6 +68,7 @@ def audit_phase_one_dataset(
     rows_by_symbol: Counter[str] = Counter()
     observed_symbols: set[str] = set()
     timestamps_by_symbol = {symbol: set() for symbol in EXPECTED_SYMBOLS}
+    session_timestamps: list[datetime] = []
     seen_identities: set[tuple[str, datetime]] = set()
     invalid_rows: set[int] = set()
 
@@ -133,15 +143,7 @@ def audit_phase_one_dataset(
                 continue
 
             if timestamp_utc is not None:
-                eastern_timestamp = timestamp_utc.astimezone(new_york)
-                allowed_start = (
-                    eastern_timestamp.hour in ALLOWED_SESSION_HOURS
-                    and eastern_timestamp.minute == 0
-                    and eastern_timestamp.second == 0
-                    and eastern_timestamp.microsecond == 0
-                )
-                if not allowed_start:
-                    allowed_session_violation_count += 1
+                session_timestamps.append(timestamp_utc)
 
                 if symbol is not None:
                     identity = (symbol, timestamp_utc)
@@ -205,6 +207,19 @@ def audit_phase_one_dataset(
             if row_is_invalid:
                 invalid_rows.add(row_number)
 
+    if session_timestamps:
+        market_dates = [
+            timestamp.astimezone(new_york).date()
+            for timestamp in session_timestamps
+        ]
+        sessions = get_nyse_regular_sessions(min(market_dates), max(market_dates))
+        allowed_session_violation_count = sum(
+            not is_phase_one_session_start(timestamp, sessions)
+            for timestamp in session_timestamps
+        )
+    else:
+        sessions = {}
+
     rows_per_symbol = {
         symbol: rows_by_symbol[symbol] for symbol in EXPECTED_SYMBOLS
     }
@@ -213,7 +228,7 @@ def audit_phase_one_dataset(
     unexpected_symbols = sorted(observed_symbols - set(EXPECTED_SYMBOLS))
     exact_symbols_match = not missing_expected_symbols and not unexpected_symbols
 
-    coverage = _build_coverage_report(timestamps_by_symbol, new_york)
+    coverage = _build_coverage_report(timestamps_by_symbol, new_york, sessions)
     metadata_total_rows_match = metadata.get("number_of_rows") == row_count
     metadata_rows_per_symbol_match = (
         metadata.get("rows_per_symbol") == rows_per_symbol
@@ -274,6 +289,9 @@ def audit_phase_one_dataset(
         "metadata_total_rows_match": metadata_total_rows_match,
         "metadata_rows_per_symbol_match": metadata_rows_per_symbol_match,
         "metadata_symbols_match": metadata_symbols_match,
+        "exchange_calendar": NYSE_CALENDAR_NAME,
+        "calendar_library": CALENDAR_LIBRARY,
+        "calendar_library_version": CALENDAR_LIBRARY_VERSION,
         **coverage,
     }
 
@@ -291,6 +309,7 @@ def write_audit_report(report: dict[str, object], report_path: Path | str) -> No
 def _build_coverage_report(
     timestamps_by_symbol: dict[str, set[datetime]],
     new_york: ZoneInfo,
+    sessions: dict[date, RegularSession],
 ) -> dict[str, object]:
     all_timestamps = set().union(*timestamps_by_symbol.values())
     common_timestamps = set.intersection(*timestamps_by_symbol.values())
@@ -350,11 +369,20 @@ def _build_coverage_report(
         {timestamp.astimezone(new_york).date() for timestamp in all_timestamps}
     )
     shared_missing_starts: dict[str, list[str]] = {}
+    official_early_close_dates: list[str] = []
+    non_trading_dates_with_bars: list[str] = []
     for market_date in observed_dates:
+        session = sessions.get(market_date)
+        if session is None:
+            non_trading_dates_with_bars.append(market_date.isoformat())
+            continue
+        if session.is_early_close:
+            official_early_close_dates.append(market_date.isoformat())
+
         missing_starts = [
-            f"{hour:02d}:00"
-            for hour in ALLOWED_SESSION_HOURS
-            if _session_start_utc(market_date, hour, new_york) not in all_timestamps
+            start.strftime("%H:%M")
+            for start in phase_one_bar_starts(session)
+            if start not in all_timestamps
         ]
         if missing_starts:
             shared_missing_starts[market_date.isoformat()] = missing_starts
@@ -374,22 +402,13 @@ def _build_coverage_report(
         "partial_coverage_by_timestamp": partial_coverage,
         "observed_market_date_count": len(observed_dates),
         "market_wide_missing_session_starts_by_date": shared_missing_starts,
-        "possible_shortened_session_dates": sorted(shared_missing_starts),
+        "official_early_close_dates": official_early_close_dates,
+        "non_trading_dates_with_bars": non_trading_dates_with_bars,
         "calendar_classification": (
-            "Coverage-based only. Shared gaps may be shortened sessions or data "
-            "outages; confirmed exchange-calendar classification is not performed."
+            "Expected starts and early closes are classified with the official "
+            "NYSE schedule from pandas_market_calendars."
         ),
     }
-
-
-def _session_start_utc(
-    market_date: date,
-    hour: int,
-    new_york: ZoneInfo,
-) -> datetime:
-    return datetime.combine(market_date, time(hour), tzinfo=new_york).astimezone(
-        timezone.utc
-    )
 
 
 def _read_metadata(path: Path) -> dict[str, object]:

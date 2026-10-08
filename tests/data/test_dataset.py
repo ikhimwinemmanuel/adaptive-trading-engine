@@ -22,8 +22,25 @@ from trading_engine.data.dataset import (
     build_phase_one_dataset,
 )
 from trading_engine.data.models import OHLCVBar
+from trading_engine.data.session_filter import (
+    CALENDAR_LIBRARY,
+    CALENDAR_LIBRARY_VERSION,
+    NEW_YORK_TIMEZONE,
+    NYSE_CALENDAR_NAME,
+)
 
 _NEW_YORK = ZoneInfo("America/New_York")
+_FIRST_SESSION_DATE = {
+    2016: date(2016, 1, 4),
+    2017: date(2017, 1, 3),
+    2018: date(2018, 1, 2),
+    2019: date(2019, 1, 2),
+    2020: date(2020, 1, 2),
+    2021: date(2021, 1, 4),
+    2022: date(2022, 1, 3),
+    2023: date(2023, 1, 3),
+    2024: date(2024, 1, 2),
+}
 
 
 class PhaseOneDatasetTests(unittest.TestCase):
@@ -65,7 +82,12 @@ class PhaseOneDatasetTests(unittest.TestCase):
         )
 
     def one_allowed_bar_per_symbol(self, year: int) -> list[OHLCVBar]:
-        timestamp = datetime(year, 1, 2, 15, 0, tzinfo=timezone.utc)
+        session_date = _FIRST_SESSION_DATE[year]
+        timestamp = datetime.combine(
+            session_date,
+            time(15, 0),
+            tzinfo=timezone.utc,
+        )
         return [self.make_bar(symbol, timestamp) for symbol in PHASE_ONE_SYMBOLS]
 
     def test_uses_locked_universe_sip_and_yearly_chunks(self) -> None:
@@ -211,6 +233,38 @@ class PhaseOneDatasetTests(unittest.TestCase):
             )
         )
 
+    def test_dataset_excludes_hours_after_an_official_early_close(self) -> None:
+        bars = [
+            self.make_bar(
+                symbol,
+                datetime(2024, 7, 3, hour, tzinfo=timezone.utc),
+            )
+            for symbol in PHASE_ONE_SYMBOLS
+            for hour in range(13, 21)
+        ]
+        self.client.fetch_bars.return_value = bars
+
+        artifacts = build_phase_one_dataset(
+            self.client,
+            start_date=date(2024, 7, 3),
+            end_date=date(2024, 7, 3),
+            data_root=self.data_root,
+        )
+
+        with artifacts.csv_path.open(encoding="utf-8", newline="") as file:
+            rows = list(csv.DictReader(file))
+
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(
+            {
+                datetime.fromisoformat(row["timestamp"])
+                .astimezone(_NEW_YORK)
+                .hour
+                for row in rows
+            },
+            {10, 11, 12},
+        )
+
     def test_metadata_and_csv_checksum_are_reproducible(self) -> None:
         self.client.fetch_bars.return_value = self.one_allowed_bar_per_symbol(2024)
 
@@ -233,8 +287,16 @@ class PhaseOneDatasetTests(unittest.TestCase):
         self.assertEqual(
             metadata["session_filter_rule"],
             {
-                "timezone": "America/New_York",
-                "included_bar_start_times": [
+                "timezone": NEW_YORK_TIMEZONE,
+                "exchange_calendar": NYSE_CALENDAR_NAME,
+                "calendar_library": CALENDAR_LIBRARY,
+                "calendar_library_version": CALENDAR_LIBRARY_VERSION,
+                "bar_duration": "1 hour",
+                "description": (
+                    "retain clock-aligned bars only when the full one-hour "
+                    "interval is inside the official regular session"
+                ),
+                "normal_session_start_times": [
                     "10:00",
                     "11:00",
                     "12:00",
@@ -242,7 +304,9 @@ class PhaseOneDatasetTests(unittest.TestCase):
                     "14:00",
                     "15:00",
                 ],
-                "description": "six complete hourly bars within the regular session",
+                "shortened_sessions": (
+                    "retain fewer bars according to market_close"
+                ),
             },
         )
         self.assertEqual(metadata["number_of_rows"], 4)

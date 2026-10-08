@@ -4,7 +4,7 @@ import importlib
 import json
 import unittest
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -172,13 +172,18 @@ class PhaseOneAuditTests(unittest.TestCase):
         ]
         self.write_inputs(rows)
 
-        report = audit_phase_one_dataset(self.csv_path, self.metadata_path)
+        with patch(
+            "trading_engine.data.audit.get_nyse_regular_sessions",
+            wraps=audit_module.get_nyse_regular_sessions,
+        ) as get_sessions:
+            report = audit_phase_one_dataset(self.csv_path, self.metadata_path)
 
         self.assertEqual(report["holdout_violation_count"], 1)
         self.assertEqual(report["timestamp_violation_count"], 2)
         self.assertEqual(report["timezone_awareness_violation_count"], 1)
         self.assertEqual(report["allowed_session_violation_count"], 1)
         self.assertEqual(report["unparseable_numeric_value_count"], 0)
+        self.assertLess(get_sessions.call_args.args[1], date(2025, 1, 1))
         self.assertIs(report["audit_passed"], False)
 
     def test_global_timestamp_then_symbol_order_is_required(self) -> None:
@@ -239,7 +244,7 @@ class PhaseOneAuditTests(unittest.TestCase):
         self.assertEqual(report["missing_dates_per_symbol"]["DIA"], ["2024-01-02"])
         self.assertEqual(len(report["missing_symbol_timestamp_combinations"]), 2)
 
-    def test_shared_intraday_gaps_are_not_called_confirmed_early_closes(self) -> None:
+    def test_normal_session_shared_gaps_are_reported_as_missing_data(self) -> None:
         starts = [
             datetime(2024, 1, 2, 15, 0, tzinfo=timezone.utc) + timedelta(hours=hour)
             for hour in range(3)
@@ -253,8 +258,33 @@ class PhaseOneAuditTests(unittest.TestCase):
             report["market_wide_missing_session_starts_by_date"],
             {"2024-01-02": ["13:00", "14:00", "15:00"]},
         )
-        self.assertEqual(report["possible_shortened_session_dates"], ["2024-01-02"])
-        self.assertIn("not performed", report["calendar_classification"])
+        self.assertEqual(report["official_early_close_dates"], [])
+        self.assertIn("official NYSE schedule", report["calendar_classification"])
+
+    def test_official_early_close_expects_only_full_pre_close_hours(self) -> None:
+        starts = [
+            datetime(2024, 7, 3, 14, 0, tzinfo=timezone.utc)
+            + timedelta(hours=hour)
+            for hour in range(3)
+        ]
+        self.write_inputs(self.complete_rows(starts))
+
+        report = audit_phase_one_dataset(self.csv_path, self.metadata_path)
+
+        self.assertIs(report["audit_passed"], True)
+        self.assertEqual(report["allowed_session_violation_count"], 0)
+        self.assertEqual(report["market_wide_missing_session_starts_by_date"], {})
+        self.assertEqual(report["official_early_close_dates"], ["2024-07-03"])
+
+    def test_holiday_bars_fail_session_validation(self) -> None:
+        timestamp = datetime(2024, 12, 25, 15, 0, tzinfo=timezone.utc)
+        self.write_inputs(self.complete_rows([timestamp]))
+
+        report = audit_phase_one_dataset(self.csv_path, self.metadata_path)
+
+        self.assertEqual(report["allowed_session_violation_count"], 4)
+        self.assertEqual(report["non_trading_dates_with_bars"], ["2024-12-25"])
+        self.assertIs(report["audit_passed"], False)
 
     def test_metadata_counts_must_match_csv(self) -> None:
         rows = self.full_session_rows()

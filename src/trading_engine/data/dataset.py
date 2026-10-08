@@ -16,7 +16,13 @@ from alpaca.data.enums import Adjustment, DataFeed
 
 from trading_engine.data.alpaca_client import AlpacaHistoricalDataClient
 from trading_engine.data.models import OHLCVBar
-from trading_engine.data.session_filter import filter_phase_one_session_bars
+from trading_engine.data.session_filter import (
+    CALENDAR_LIBRARY,
+    CALENDAR_LIBRARY_VERSION,
+    NEW_YORK_TIMEZONE,
+    NYSE_CALENDAR_NAME,
+    filter_phase_one_session_bars,
+)
 from trading_engine.data.validation import validate_bars
 
 PHASE_ONE_SYMBOLS = ("SPY", "QQQ", "IWM", "DIA")
@@ -26,7 +32,6 @@ HOLDOUT_START = date(2025, 1, 1)
 
 _HOLDOUT_START_UTC = datetime(2025, 1, 1, tzinfo=timezone.utc)
 _CSV_FIELDS = ("symbol", "timestamp", "open", "high", "low", "close", "volume")
-_SESSION_START_TIMES = ("10:00", "11:00", "12:00", "13:00", "14:00", "15:00")
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 _NEW_YORK = ZoneInfo("America/New_York")
 _FINAL_INCLUDED_BAR_END = time(15, 59, 59, 999999)
@@ -272,9 +277,24 @@ def _build_metadata(
         "alpaca_feed": DataFeed.SIP.value,
         "adjustment_mode": Adjustment.ALL.value,
         "session_filter_rule": {
-            "timezone": "America/New_York",
-            "included_bar_start_times": list(_SESSION_START_TIMES),
-            "description": "six complete hourly bars within the regular session",
+            "timezone": NEW_YORK_TIMEZONE,
+            "exchange_calendar": NYSE_CALENDAR_NAME,
+            "calendar_library": CALENDAR_LIBRARY,
+            "calendar_library_version": CALENDAR_LIBRARY_VERSION,
+            "bar_duration": "1 hour",
+            "description": (
+                "retain clock-aligned bars only when the full one-hour interval "
+                "is inside the official regular session"
+            ),
+            "normal_session_start_times": [
+                "10:00",
+                "11:00",
+                "12:00",
+                "13:00",
+                "14:00",
+                "15:00",
+            ],
+            "shortened_sessions": "retain fewer bars according to market_close",
         },
         "number_of_rows": len(bars),
         "rows_per_symbol": rows_per_symbol,

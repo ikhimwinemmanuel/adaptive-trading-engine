@@ -13,9 +13,11 @@ Phase 1 will establish a reproducible quantitative trading baseline before any A
 
 ## Phase 1 research session
 
-The regular US equities session is 09:30-16:00 ET. Because Alpaca hourly bars are clock-aligned, the bar starting at 09:00 ET mixes pre-market activity with the first 30 minutes of the regular session. The Phase 1 baseline therefore uses only the six complete hourly bars starting at 10:00, 11:00, 12:00, 13:00, 14:00, and 15:00 America/New_York. Bars starting at 09:00, 16:00, or any other extended-hours time are excluded.
+Use the official NYSE regular-session schedule from `pandas_market_calendars`, including holidays and shortened sessions. Retain a clock-aligned hourly bar only when its full interval from bar start through one hour later is contained within that trading date's official `market_open` and `market_close`.
 
-This rule is locked before the historical research dataset is downloaded. Session classification must convert timestamps with the `America/New_York` timezone rather than a fixed UTC offset so daylight saving time is handled correctly.
+A normal 09:30-16:00 ET session usually contributes six complete bars starting at 10:00 through 15:00 ET. A shortened 09:30-13:00 ET session contributes only the bars starting at 10:00, 11:00, and 12:00 ET. Holidays and other full closures contribute no bars. The 09:00 ET Alpaca bar remains excluded because it begins before the regular session and mixes pre-market activity with the 09:30 open.
+
+This exchange-calendar-aware rule is locked before the Phase 1 development dataset is rebuilt. Timestamps must remain timezone-aware, and session classification must use `America/New_York` rather than a fixed UTC offset so daylight saving time is handled correctly.
 
 ## Baseline strategy
 
