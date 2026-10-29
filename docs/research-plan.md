@@ -19,6 +19,14 @@ A normal 09:30-16:00 ET session usually contributes six complete bars starting a
 
 This exchange-calendar-aware rule is locked before the Phase 1 development dataset is rebuilt. Timestamps must remain timezone-aware, and session classification must use `America/New_York` rather than a fixed UTC offset so daylight saving time is handled correctly.
 
+## Phase 1 cross-asset alignment policy
+
+The source development data is preserved unchanged. Missing provider bars are
+never fabricated, and no price or volume imputation is used in Phase 1. The
+canonical multi-asset research panel contains only timestamps where SPY, QQQ,
+IWM, and DIA are all present. Alignment happens before feature generation and
+backtesting.
+
 ## Baseline strategy
 
 For each instrument, calculate a 20-period exponential moving average (EMA) and a 100-period EMA. Hold a long position when the 20-period EMA is above the 100-period EMA; otherwise hold cash.
