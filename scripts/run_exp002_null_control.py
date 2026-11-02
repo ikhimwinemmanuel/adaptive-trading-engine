@@ -6,10 +6,10 @@ import math
 import shutil
 from pathlib import Path
 
-from scripts.run_phase1_baseline import (
-    _git_provenance as _baseline_git_provenance,
-    _sha256,
+from trading_engine.backtest.experiment_io import (
+    git_provenance,
     read_signal_rows,
+    sha256_file,
 )
 from trading_engine.backtest.engine import BacktestConfig, run_backtest
 from trading_engine.backtest.null_control import randomized_control_rows
@@ -26,10 +26,11 @@ METRICS = ("total_return", "cagr", "sharpe", "sortino", "max_drawdown",
 
 
 def _git_provenance() -> str:
-    try:
-        return _baseline_git_provenance()
-    except RuntimeError as error:
-        raise RuntimeError(str(error).replace("EXP-001", "EXP-002")) from error
+    return git_provenance(ROOT, EXPERIMENT_ID)
+
+
+def _sha256(path: Path) -> str:
+    return sha256_file(path)
 
 
 def _quantile(values: list[float], probability: float) -> float:

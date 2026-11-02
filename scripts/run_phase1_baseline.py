@@ -1,15 +1,16 @@
 """Manually run the locked Phase 1 baseline on the generated signal panel."""
 
 import csv
-import hashlib
 import json
-import re
 import shutil
-import subprocess
-from datetime import datetime
 from pathlib import Path
 
 from trading_engine.backtest.engine import BacktestConfig, run_backtest
+from trading_engine.backtest.experiment_io import (
+    git_provenance,
+    read_signal_rows,
+    sha256_file,
+)
 from trading_engine.backtest.metrics import (
     cagr,
     daily_returns,
@@ -17,86 +18,21 @@ from trading_engine.backtest.metrics import (
     sharpe_ratio,
     sortino_ratio,
 )
-from trading_engine.data.alignment import validate_aligned_bars
-from trading_engine.data.models import OHLCVBar
-from trading_engine.features.ema import EMAFeatureRow, EMA_20_PERIOD, EMA_100_PERIOD
-from trading_engine.strategies.ema_baseline import EMABaselineSignalRow, SignalState
+from trading_engine.features.ema import EMA_20_PERIOD, EMA_100_PERIOD
 
 ROOT = Path(__file__).resolve().parents[1]
 PROCESSED = ROOT / "data" / "processed"
 SOURCE = PROCESSED / "phase1_signals_hourly.csv"
 EXPERIMENT_ID = "EXP-001"
 RESULT_DIR = ROOT / "results" / "EXP-001-baseline"
-FIELDS = (
-    "symbol", "timestamp", "open", "high", "low", "close", "volume",
-    "ema_20", "ema_100", "signal",
-)
 
 
 def _git_provenance() -> str:
-    """Return HEAD or reject any uncommitted tracked-file change."""
-
-    try:
-        commit_result = subprocess.run(
-            ["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT,
-            capture_output=True, text=True, check=False, timeout=5,
-        )
-        status_result = subprocess.run(
-            ["git", "status", "--porcelain=v1", "--untracked-files=no"],
-            cwd=ROOT, capture_output=True, text=True, check=False, timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise RuntimeError("could not determine Git provenance") from error
-    commit = commit_result.stdout.strip().lower()
-    if (
-        commit_result.returncode != 0
-        or status_result.returncode != 0
-        or re.fullmatch(r"[0-9a-f]{40,64}", commit) is None
-    ):
-        raise RuntimeError("could not determine Git provenance")
-    changes = [line for line in status_result.stdout.splitlines() if line]
-    if changes:
-        raise RuntimeError(
-            "EXP-001 requires a clean Git worktree; "
-            f"uncommitted tracked-file changes: {changes}"
-        )
-    return commit
+    return git_provenance(ROOT, EXPERIMENT_ID)
 
 
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _optional_float(value: str) -> float | None:
-    return None if not value.strip() else float(value)
-
-
-def read_signal_rows(path: Path) -> list[EMABaselineSignalRow]:
-    with path.open("r", encoding="utf-8", newline="") as source:
-        reader = csv.DictReader(source)
-        if reader.fieldnames != list(FIELDS):
-            raise ValueError(f"CSV header must be exactly {list(FIELDS)!r}")
-        rows = []
-        for raw in reader:
-            signal = None if not raw["signal"].strip() else SignalState(raw["signal"])
-            rows.append(EMABaselineSignalRow(
-                feature=EMAFeatureRow(
-                    bar=OHLCVBar(
-                        raw["symbol"], datetime.fromisoformat(raw["timestamp"]),
-                        float(raw["open"]), float(raw["high"]), float(raw["low"]),
-                        float(raw["close"]), float(raw["volume"]),
-                    ),
-                    ema_20=_optional_float(raw["ema_20"]),
-                    ema_100=_optional_float(raw["ema_100"]),
-                ),
-                signal=signal,
-            ))
-    validate_aligned_bars(row.feature.bar for row in rows)
-    return rows
+    return sha256_file(path)
 
 
 def _benchmark_statistics(curve, initial_capital):

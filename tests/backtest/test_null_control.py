@@ -1,6 +1,9 @@
 import hashlib
 import importlib
 import json
+import os
+import subprocess
+import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -100,6 +103,17 @@ class Exp002RunnerTests(unittest.TestCase):
     def test_import_has_no_data_or_experiment_side_effect(self):
         with patch("pathlib.Path.open", side_effect=AssertionError("unexpected read")):
             importlib.reload(exp002)
+
+    def test_direct_script_loading_does_not_require_scripts_package(self):
+        environment = os.environ.copy()
+        environment["PYTHONPATH"] = str(Path.cwd() / "src")
+        completed = subprocess.run(
+            [sys.executable, "-c",
+             "import runpy; runpy.run_path('scripts/run_exp002_null_control.py')"],
+            cwd=Path.cwd(), env=environment, capture_output=True, text=True,
+            check=False, timeout=10,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
 
     def test_dirty_worktree_rejected_before_any_input_read(self):
         with TemporaryDirectory() as directory:
