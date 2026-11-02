@@ -4,3 +4,8 @@ __pycache__/
 .env
 /data/raw/
 /data/processed/
+
+# Keep experiment summaries trackable; ignore generated detailed artifacts.
+/results/**/trades.csv
+/results/**/equity_curve.csv
+/results/**/simulations.csv

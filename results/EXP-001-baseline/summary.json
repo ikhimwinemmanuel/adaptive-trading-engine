@@ -1,0 +1,44 @@
+{
+  "buy_and_hold_spy_results": {
+    "cagr": 0.1450659888170116,
+    "max_drawdown": -0.34553716325868233,
+    "sharpe": 0.8444082600129263,
+    "sortino": 1.1806165263924302,
+    "total_return": 2.3805294117647064
+  },
+  "cagr": 0.09368241124846466,
+  "commission": 0.0,
+  "completed_trades": 323,
+  "ema_periods": [
+    20,
+    100
+  ],
+  "experiment_id": "EXP-001",
+  "exposure": 0.6738433153082412,
+  "exposure_matched_spy_results": {
+    "cagr": 0.09930172667500758,
+    "max_drawdown": -0.16136982826865642,
+    "sharpe": 1.0343604064406193,
+    "sortino": 1.4750367801898945,
+    "total_return": 1.3426628182248677
+  },
+  "git_commit": "d0eaf2ac5b618773c4f966e23d4ad67b1d585439",
+  "initial_capital": 10000.0,
+  "max_drawdown": -0.18036380035692623,
+  "sharpe": 0.9016037715928751,
+  "signals_sha256": "60a6819e4488b0cb7646e8d3b5ebd6a934bda29ac632d6e2215342a11a72ebfe",
+  "slippage_bps": 1.0,
+  "sortino": 1.277994347986555,
+  "spread_bps": 1.0,
+  "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA"
+  ],
+  "total_return": 1.237160683699746,
+  "transaction_costs": 481.1457360513397,
+  "turnover": 240.57286802569666,
+  "win_rate": 0.43034055727554177,
+  "worktree_clean": true
+}
