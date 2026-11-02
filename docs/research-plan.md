@@ -41,6 +41,27 @@ The strategy is long-or-cash only. It uses no leverage, short selling, or option
 
 This one-bar separation is mandatory to prevent look-ahead bias.
 
+## Phase 1 portfolio and execution rules
+
+The initial research portfolio starts with USD 10,000 split into four
+independent equal-capital sleeves: 25% each for SPY, QQQ, IWM, and DIA. Each
+sleeve may hold only its assigned ETF or cash. There is no leverage or
+shorting; unused sleeve capital remains cash. Fractional shares are allowed in
+the research simulation.
+
+A signal becomes known only after bar *t* closes. A target-state change is
+executed at the open of that symbol's next available aligned hourly bar.
+Cash-to-long invests the sleeve's available cash, and long-to-cash liquidates
+the sleeve. Long-to-long and cash-to-cash create no trade. Warm-up rows without
+an available signal create no order, so the initially empty sleeves remain
+cash. Open positions are marked to market at each current bar close.
+
+The initial baseline applies one basis point of spread allowance and one basis
+point of slippage allowance on each side, for combined execution friction of
+two basis points per side. Commission is USD 0. No foreign-exchange cost is
+applied because the research account is denominated in USD. These assumptions
+must remain configurable for later sensitivity analysis.
+
 ## Transaction costs
 
 Include transaction costs from the first backtest. Spread, slippage, and commissions must be explicit, configurable assumptions and deducted from results. Add configurable brokerage and foreign-exchange costs later wherever the selected venue, account, or instrument makes them relevant. Record every cost configuration with the experiment.
