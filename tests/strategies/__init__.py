@@ -1,0 +1,1 @@
+"""Strategy target-state tests."""
