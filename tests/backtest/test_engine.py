@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 import scripts.run_phase1_baseline as baseline_script
 
 from trading_engine.backtest.engine import BacktestConfig, TradeSide, run_backtest
+from trading_engine.backtest import experiment_io
 from trading_engine.data.alignment import REQUIRED_SYMBOLS
 from trading_engine.data.models import OHLCVBar
 from trading_engine.features.ema import EMAFeatureRow
@@ -174,7 +175,7 @@ class BaselineReproducibilityTests(unittest.TestCase):
         commit = Mock(returncode=0, stdout="a" * 40 + "\n")
         status = Mock(returncode=0, stdout="")
         with patch.object(
-            baseline_script.subprocess, "run", side_effect=[commit, status]
+            experiment_io.subprocess, "run", side_effect=[commit, status]
         ) as run:
             self.assertEqual(baseline_script._git_provenance(), "a" * 40)
         self.assertEqual(
