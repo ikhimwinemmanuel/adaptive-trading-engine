@@ -1,0 +1,100 @@
+{
+  "configuration": {
+    "bar_timeframe": "1 hour",
+    "commission_per_order_usd": 0.0,
+    "development_period": [
+      "2016-01-01",
+      "2024-12-31"
+    ],
+    "ema_periods": [
+      20,
+      100
+    ],
+    "execution": "next-bar-open",
+    "fractional_shares": true,
+    "fx_cost_usd": 0.0,
+    "initial_capital_usd": 10000.0,
+    "leverage": false,
+    "short_selling": false,
+    "sleeve_weight": 0.25,
+    "sleeves": 4,
+    "slippage_bps_per_side": 1.0,
+    "spread_bps_per_side": 1.0,
+    "symbols": [
+      "SPY",
+      "QQQ",
+      "IWM",
+      "DIA"
+    ]
+  },
+  "distributions": {
+    "cagr": {
+      "median": 0.10420967755354915,
+      "p05": 0.07734560263045397,
+      "p95": 0.13274251854142105,
+      "p99": 0.1443250489587864
+    },
+    "completed_trades": {
+      "median": 323.0,
+      "p05": 323.0,
+      "p95": 323.0,
+      "p99": 323.0
+    },
+    "exposure": {
+      "median": 0.6711720919941467,
+      "p05": 0.6663439778426684,
+      "p95": 0.6759621548442647,
+      "p99": 0.6779747988450617
+    },
+    "max_drawdown": {
+      "median": -0.2589978407366716,
+      "p05": -0.3207084904282686,
+      "p95": -0.2037833108282791,
+      "p99": -0.176603088740267
+    },
+    "sharpe": {
+      "median": 0.8006163511909199,
+      "p05": 0.6060833606335062,
+      "p95": 1.0125000654943692,
+      "p99": 1.0880006813277499
+    },
+    "sortino": {
+      "median": 1.1153841645819687,
+      "p05": 0.8261840295348,
+      "p95": 1.4590927418875457,
+      "p99": 1.583027980788642
+    },
+    "total_return": {
+      "median": 1.438402666343979,
+      "p05": 0.9540062628026011,
+      "p95": 2.067114909889158,
+      "p99": 2.360911401448599
+    },
+    "transaction_costs": {
+      "median": 520.5957425674983,
+      "p05": 457.54451511610614,
+      "p95": 595.7497246650304,
+      "p99": 627.4040760018412
+    }
+  },
+  "exp001_comparison": {
+    "exp001_sharpe": 0.9016037715928751,
+    "exp001_sharpe_percentile_rank": 81.1,
+    "exp001_total_return": 1.237160683699746,
+    "exp001_total_return_percentile_rank": 25.0,
+    "protocol_threshold": "strictly greater than the null 95th percentile",
+    "sharpe_beats_null_p95": false,
+    "total_return_beats_null_p95": false
+  },
+  "experiment_id": "EXP-002",
+  "git_commit": "cbdcd6c338d69c4f12857ae9b0aaa75d7b9db098",
+  "null_generation": "permute completed holding durations per symbol; randomly redistribute fixed cash bars; preserve terminal censored spell",
+  "number_of_simulations": 1000,
+  "random_seed_policy": {
+    "base_seed": 202502001,
+    "generator": "Python random.Random (MT19937)",
+    "simulation_seed": "base_seed + zero_based_index"
+  },
+  "signals_sha256": "60a6819e4488b0cb7646e8d3b5ebd6a934bda29ac632d6e2215342a11a72ebfe",
+  "worktree_clean": true
+}
