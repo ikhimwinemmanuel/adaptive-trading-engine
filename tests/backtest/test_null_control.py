@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import importlib
 import json
@@ -12,8 +13,18 @@ from unittest.mock import patch
 
 import scripts.run_exp002_null_control as exp002
 
-from trading_engine.backtest.engine import BacktestConfig, TradeSide, run_backtest
-from trading_engine.backtest.null_control import randomized_control_rows
+from trading_engine.backtest.engine import (
+    BacktestConfig,
+    TradeSide,
+    prepare_backtest,
+    run_backtest,
+    run_prepared_backtest,
+)
+from trading_engine.backtest.null_control import (
+    prepare_null_control,
+    randomized_control_rows,
+    randomized_control_signals,
+)
 from trading_engine.data.alignment import REQUIRED_SYMBOLS
 from trading_engine.data.models import OHLCVBar
 from trading_engine.features.ema import EMAFeatureRow
@@ -98,8 +109,38 @@ class NullControlTests(unittest.TestCase):
         self.assertEqual(baseline.per_symbol_statistics["DIA"]["time_in_market"],
                          control.per_symbol_statistics["DIA"]["time_in_market"])
 
+    def test_prepared_optimized_path_is_identical_to_reference_path(self):
+        prepared_market = prepare_backtest(self.rows)
+        prepared_null = prepare_null_control(prepared_market, self.baseline)
+        for seed in (0, 7, 19, 999):
+            reference = run_backtest(
+                randomized_control_rows(self.rows, self.baseline, seed=seed), self.config
+            )
+            optimized = run_prepared_backtest(
+                prepared_market, self.config,
+                signal_overrides=randomized_control_signals(prepared_null, seed=seed),
+            )
+            self.assertEqual(optimized, reference)
+
 
 class Exp002RunnerTests(unittest.TestCase):
+    @staticmethod
+    def fixture(directory: str):
+        root = Path(directory)
+        rows = panel([
+            {"SPY": SignalState.LONG}, {}, {"SPY": SignalState.CASH}, {}, {}, {}
+        ], step=timedelta(days=1))
+        payload = b"synthetic"
+        digest = hashlib.sha256(payload).hexdigest()
+        source = root / "signals.csv"
+        source.write_bytes(payload)
+        baseline_path = root / "baseline.json"
+        baseline_path.write_text(json.dumps({
+            "experiment_id": "EXP-001", "signals_sha256": digest,
+            "sharpe": 1.0, "total_return": 0.1,
+        }), encoding="utf-8")
+        return rows, source, baseline_path, digest
+
     def test_import_has_no_data_or_experiment_side_effect(self):
         with patch("pathlib.Path.open", side_effect=AssertionError("unexpected read")):
             importlib.reload(exp002)
@@ -129,27 +170,70 @@ class Exp002RunnerTests(unittest.TestCase):
         checksum.assert_not_called(); reader.assert_not_called()
 
     def test_small_synthetic_run_writes_only_required_outputs(self):
-        rows = panel([{"SPY": SignalState.LONG}, {}, {"SPY": SignalState.CASH}, {}, {}, {}],
-                     step=timedelta(days=1))
-        payload = b"synthetic"
-        digest = hashlib.sha256(payload).hexdigest()
         with TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "signals.csv"; source.write_bytes(payload)
-            baseline_path = root / "baseline.json"
-            baseline_path.write_text(json.dumps({"experiment_id": "EXP-001", "signals_sha256": digest,
-                                                  "sharpe": 1.0, "total_return": 0.1}), encoding="utf-8")
-            output = root / "EXP-002-null-control"
+            rows, source, baseline_path, digest = self.fixture(directory)
+            output = Path(directory) / "EXP-002-null-control"
             with patch.object(exp002, "_git_provenance", return_value="a" * 40), \
                  patch.object(exp002, "read_signal_rows", return_value=rows):
                 summary = exp002.run_experiment(source_path=source, baseline_path=baseline_path,
-                                                result_dir=output, simulations=5, base_seed=100)
+                                                result_dir=output, simulations=5, base_seed=100,
+                                                checkpoint_interval=2, progress_interval=2)
             self.assertEqual({p.name for p in output.iterdir()}, {"summary.json", "simulations.csv"})
             self.assertEqual(summary["number_of_simulations"], 5)
             self.assertEqual(summary["signals_sha256"], digest)
             self.assertEqual(summary["random_seed_policy"]["base_seed"], 100)
             self.assertEqual(len((output / "simulations.csv").read_text().splitlines()), 6)
             self.assertIn("exp001_sharpe_percentile_rank", summary["exp001_comparison"])
+
+    def test_resume_matches_uninterrupted_results_and_seed_order(self):
+        with TemporaryDirectory() as directory:
+            rows, source, baseline_path, _ = self.fixture(directory)
+            root = Path(directory)
+            uninterrupted = root / "uninterrupted"
+            resumed = root / "resumed"
+            checkpoint = root / ".checkpoint.json"
+            common = dict(source_path=source, baseline_path=baseline_path,
+                          simulations=7, base_seed=500, checkpoint_interval=1,
+                          progress_interval=50)
+            with patch.object(exp002, "_git_provenance", return_value="c" * 40), \
+                 patch.object(exp002, "read_signal_rows", return_value=rows):
+                expected = exp002.run_experiment(result_dir=uninterrupted,
+                                                 checkpoint_path=root / ".full.json", **common)
+
+            original = exp002._simulation_record
+            def interrupt(simulation, *args, **kwargs):
+                if simulation == 3:
+                    raise KeyboardInterrupt
+                return original(simulation, *args, **kwargs)
+
+            with patch.object(exp002, "_git_provenance", return_value="c" * 40), \
+                 patch.object(exp002, "read_signal_rows", return_value=rows), \
+                 patch.object(exp002, "_simulation_record", side_effect=interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    exp002.run_experiment(result_dir=resumed, checkpoint_path=checkpoint,
+                                         **common)
+            self.assertTrue(checkpoint.exists())
+            self.assertFalse(resumed.exists())
+
+            with patch.object(exp002, "_git_provenance", return_value="c" * 40), \
+                 patch.object(exp002, "read_signal_rows", return_value=rows):
+                with self.assertRaisesRegex(RuntimeError, "does not match"):
+                    exp002.run_experiment(result_dir=resumed, checkpoint_path=checkpoint,
+                                         **{**common, "base_seed": 501})
+
+            with patch.object(exp002, "_git_provenance", return_value="c" * 40), \
+                 patch.object(exp002, "read_signal_rows", return_value=rows):
+                actual = exp002.run_experiment(result_dir=resumed,
+                                               checkpoint_path=checkpoint, **common)
+            self.assertEqual(actual, expected)
+            self.assertEqual((resumed / "summary.json").read_bytes(),
+                             (uninterrupted / "summary.json").read_bytes())
+            self.assertEqual((resumed / "simulations.csv").read_bytes(),
+                             (uninterrupted / "simulations.csv").read_bytes())
+            with (resumed / "simulations.csv").open(encoding="utf-8", newline="") as source_csv:
+                records = list(csv.DictReader(source_csv))
+            self.assertEqual([int(row["seed"]) for row in records], list(range(500, 507)))
+            self.assertFalse(checkpoint.exists())
 
 
 if __name__ == "__main__":

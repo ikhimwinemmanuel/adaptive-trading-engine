@@ -83,6 +83,13 @@ class BacktestResult:
     exposure_matched_spy: tuple[tuple[datetime, float], ...]
 
 
+@dataclass(frozen=True, slots=True)
+class PreparedBacktest:
+    """Validated, grouped immutable market data reusable across simulations."""
+
+    grouped: tuple[tuple[datetime, dict[str, EMABaselineSignalRow]], ...]
+
+
 @dataclass(slots=True)
 class _Sleeve:
     cash: float
@@ -101,14 +108,32 @@ def _group_rows(
     return [(timestamp, grouped[timestamp]) for timestamp in sorted(grouped)]
 
 
+def prepare_backtest(
+    rows: list[EMABaselineSignalRow] | tuple[EMABaselineSignalRow, ...],
+) -> PreparedBacktest:
+    """Validate and group a market panel once for repeated backtests."""
+
+    return PreparedBacktest(tuple(_group_rows(tuple(rows))))
+
+
 def run_backtest(
     rows: list[EMABaselineSignalRow] | tuple[EMABaselineSignalRow, ...],
     config: BacktestConfig = BacktestConfig(),
 ) -> BacktestResult:
     """Run the four-sleeve baseline without reading files or executing orders."""
 
-    source = tuple(rows)
-    grouped = _group_rows(source)
+    return run_prepared_backtest(prepare_backtest(rows), config)
+
+
+def run_prepared_backtest(
+    prepared: PreparedBacktest,
+    config: BacktestConfig = BacktestConfig(),
+    *,
+    signal_overrides: dict[tuple[str, int], SignalState] | None = None,
+) -> BacktestResult:
+    """Run a prepared panel, optionally replacing all signals by sparse controls."""
+
+    grouped = prepared.grouped
     sleeve_capital = config.initial_capital / len(REQUIRED_SYMBOLS)
     sleeves = {symbol: _Sleeve(sleeve_capital) for symbol in REQUIRED_SYMBOLS}
     pending: dict[str, tuple[SignalState, datetime]] = {}
@@ -117,7 +142,7 @@ def run_backtest(
     points: list[EquityPoint] = []
     invested_observations = CounterLike(REQUIRED_SYMBOLS)
 
-    for timestamp, current in grouped:
+    for bar_index, (timestamp, current) in enumerate(grouped):
         for symbol in REQUIRED_SYMBOLS:
             if symbol not in pending:
                 continue
@@ -172,7 +197,8 @@ def run_backtest(
         ))
 
         for symbol in REQUIRED_SYMBOLS:
-            signal = current[symbol].signal
+            signal = (current[symbol].signal if signal_overrides is None
+                      else signal_overrides.get((symbol, bar_index)))
             if signal is not None and signal is not observed_state[symbol]:
                 observed_state[symbol] = signal
                 pending[symbol] = (signal, timestamp)
