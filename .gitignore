@@ -9,3 +9,4 @@ __pycache__/
 /results/**/trades.csv
 /results/**/equity_curve.csv
 /results/**/simulations.csv
+/results/.EXP-002-null-control.checkpoint.json*
