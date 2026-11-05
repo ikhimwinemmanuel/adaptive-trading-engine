@@ -1,0 +1,124 @@
+{
+  "continuous_features": [
+    "ema_separation",
+    "ema20_slope",
+    "ema100_slope",
+    "trailing_return",
+    "realized_volatility",
+    "recent_range_to_price"
+  ],
+  "development_period": [
+    "2016-01-01",
+    "2024-12-31"
+  ],
+  "exp001_reference": {
+    "experiment_id": "EXP-001",
+    "git_commit": "d0eaf2ac5b618773c4f966e23d4ad67b1d585439"
+  },
+  "experiment_id": "EXP-004",
+  "feature_definitions": {
+    "calendar_year": "UTC year of signal bar; reporting only",
+    "cross_asset_breadth": "fraction of the four locked symbols LONG at t",
+    "ema100_slope": "(EMA100[t] - EMA100[t-5]) / (5 * close[t])",
+    "ema20_slope": "(EMA20[t] - EMA20[t-5]) / (5 * close[t])",
+    "ema_separation": "(EMA20[t] - EMA100[t]) / close[t]",
+    "realized_volatility": "sample standard deviation of 20 close-to-close returns ending at t",
+    "recent_range_to_price": "(max(high[t-19:t]) - min(low[t-19:t])) / close[t]",
+    "spy_regime_long": "SPY EMA20[t] > EMA100[t]",
+    "symbol": "entry symbol",
+    "trailing_return": "close[t] / close[t-20] - 1"
+  },
+  "feature_outcome_associations": {
+    "ema100_slope": {
+      "observations": 323,
+      "pearson_net_trade_return": 0.16965090494764298,
+      "point_biserial_lasted_20_days": 0.164442393770899
+    },
+    "ema20_slope": {
+      "observations": 323,
+      "pearson_net_trade_return": 0.17125648042056,
+      "point_biserial_lasted_20_days": 0.1673666436910215
+    },
+    "ema_separation": {
+      "observations": 323,
+      "pearson_net_trade_return": 0.09904402005586413,
+      "point_biserial_lasted_20_days": 0.19881194643504493
+    },
+    "realized_volatility": {
+      "observations": 323,
+      "pearson_net_trade_return": 0.12711227411148307,
+      "point_biserial_lasted_20_days": 0.11691806235394621
+    },
+    "recent_range_to_price": {
+      "observations": 323,
+      "pearson_net_trade_return": 0.13434746976893852,
+      "point_biserial_lasted_20_days": 0.15444380627750592
+    },
+    "trailing_return": {
+      "observations": 323,
+      "pearson_net_trade_return": 0.11294166976670764,
+      "point_biserial_lasted_20_days": 0.12752002595949263
+    }
+  },
+  "git_commit": "4e7d901037488056dec1e52f6f8ca788a6f3ec33",
+  "leakage_protections": [
+    "features are indexed to the recorded signal timestamp t",
+    "only rows at or before signal-bar t are used",
+    "execution price and all t+1 data are excluded from features",
+    "outcomes are joined only after feature dictionaries are finalized",
+    "all timestamps from 2025 onward are rejected",
+    "quintiles are deterministic rank groups and are not trading thresholds"
+  ],
+  "lookback_definitions": {
+    "ema_slope_bars": 5,
+    "realized_volatility_returns": 20,
+    "recent_range_bars": 20,
+    "trailing_return_intervals": 20
+  },
+  "lookback_rationale": "Five bars gives a local EMA direction estimate; 20 bars gives a modest, fixed multi-session sample for momentum, dispersion, and range without searching candidate windows.",
+  "number_of_entries": 323,
+  "source_checksums": {
+    "exp001_summary_sha256": "fab8aedbefcceb40b8041046ed3fdeb0a99fc41b283929e84fd7e436b02c5f46",
+    "exp001_trades_sha256": "ab95a24e5bae2fb0198ab6beda0cdc50c5ac96c2cbb268e820b47271ef4d7d58",
+    "signals_sha256": "60a6819e4488b0cb7646e8d3b5ebd6a934bda29ac632d6e2215342a11a72ebfe"
+  },
+  "symbol_analysis": [
+    {
+      "average_net_return": 0.008014955997554172,
+      "expectancy": 25.354255375305634,
+      "median_holding_duration_hours": 507.0,
+      "profit_factor": 1.9222085050498998,
+      "symbol": "DIA",
+      "trades": 82,
+      "win_rate": 0.4146341463414634
+    },
+    {
+      "average_net_return": 0.004044541432993831,
+      "expectancy": 8.124173895186795,
+      "median_holding_duration_hours": 323.5,
+      "profit_factor": 1.1972007199744885,
+      "symbol": "IWM",
+      "trades": 96,
+      "win_rate": 0.3333333333333333
+    },
+    {
+      "average_net_return": 0.01957352220452528,
+      "expectancy": 87.505483016257,
+      "median_holding_duration_hours": 518.0,
+      "profit_factor": 2.5967024063052007,
+      "symbol": "QQQ",
+      "trades": 72,
+      "win_rate": 0.5138888888888888
+    },
+    {
+      "average_net_return": 0.012179672854596858,
+      "expectancy": 44.0033208919721,
+      "median_holding_duration_hours": 526.0,
+      "profit_factor": 2.4993006028150613,
+      "symbol": "SPY",
+      "trades": 73,
+      "win_rate": 0.4931506849315068
+    }
+  ],
+  "worktree_clean": true
+}
