@@ -1,0 +1,116 @@
+{
+  "classification_threshold": 0.5,
+  "experiment_id": "EXP-005",
+  "features": {
+    "binary": [
+      "spy_regime_long"
+    ],
+    "categorical": [
+      "symbol"
+    ],
+    "continuous": [
+      "ema_separation",
+      "ema20_slope",
+      "ema100_slope",
+      "trailing_return",
+      "realized_volatility",
+      "recent_range_to_price",
+      "cross_asset_breadth"
+    ]
+  },
+  "filtered_trading_metrics": {
+    "cagr": 0.04138367783210484,
+    "completed_trades": 65,
+    "exposure": 0.27963942987347606,
+    "final_equity": 12246.263721563613,
+    "max_drawdown": -0.14137004696916977,
+    "sharpe": 0.5260402963071359,
+    "sortino": 0.7327016123583536,
+    "total_return": 0.22462637215636128,
+    "transaction_costs": 80.59002112002527,
+    "win_rate": 0.38461538461538464
+  },
+  "git_commit": "024c8033e4e544ccb35591b50ec8a464a8cc2e73",
+  "leakage_protections": [
+    "fresh sklearn preprocessing and estimator fitted per annual fold",
+    "training labels require trade exit strictly before test-year start",
+    "test-year outcomes are excluded from fitting",
+    "features are causal EXP-004 signal-bar features only",
+    "rejected entries remain cash until the next CASH-to-LONG regime",
+    "both OOS strategies start with fresh cash and suppress a LONG regime active at the boundary",
+    "2025 and later timestamps are rejected"
+  ],
+  "ml_minus_baseline": {
+    "cagr": -0.04498931948474705,
+    "exposure": -0.3595610407316208,
+    "max_drawdown": 0.03854051886600551,
+    "sharpe": -0.2231372782226233,
+    "total_return": -0.2882108527774321
+  },
+  "model_configuration": {
+    "C": 1.0,
+    "class_weight": null,
+    "estimator": "sklearn.linear_model.LogisticRegression",
+    "max_iter": 2000,
+    "penalty": "l2",
+    "pipeline": "StandardScaler continuous; passthrough binary; OneHotEncoder symbol",
+    "random_state": 5005
+  },
+  "oos_period": [
+    "2020-01-01",
+    "2024-12-31"
+  ],
+  "pooled_oos_classification_metrics": {
+    "accepted_entries": 65,
+    "accuracy": 0.4858757062146893,
+    "brier_score": 0.26630043094812167,
+    "f1": 0.3546099290780142,
+    "precision": 0.38461538461538464,
+    "recall": 0.32894736842105265,
+    "rejected_entries": 112,
+    "roc_auc": 0.5026055237102658,
+    "test_entries": 177
+  },
+  "same_period_ema_baseline_metrics": {
+    "cagr": 0.08637299731685188,
+    "completed_trades": 177,
+    "exposure": 0.6392004706050969,
+    "final_equity": 15128.372249337934,
+    "max_drawdown": -0.17991056583517528,
+    "sharpe": 0.7491775745297592,
+    "sortino": 1.0645795970513503,
+    "total_return": 0.5128372249337934,
+    "transaction_costs": 212.47448518389362,
+    "win_rate": 0.4293785310734463
+  },
+  "source_checksums": {
+    "exp001_summary_sha256": "fab8aedbefcceb40b8041046ed3fdeb0a99fc41b283929e84fd7e436b02c5f46",
+    "exp001_trades_sha256": "ab95a24e5bae2fb0198ab6beda0cdc50c5ac96c2cbb268e820b47271ef4d7d58",
+    "exp004_summary_sha256": "f0a286e8f5fcf4f821dded53adca95bc7d61b2304f20b4372ab93ec069a4e507",
+    "signals_sha256": "60a6819e4488b0cb7646e8d3b5ebd6a934bda29ac632d6e2215342a11a72ebfe"
+  },
+  "target_definition": "profitable_trade = completed EXP-001 net P&L > 0",
+  "walk_forward_folds": [
+    {
+      "test_year": 2020,
+      "train": "completed exits before 2020-01-01"
+    },
+    {
+      "test_year": 2021,
+      "train": "completed exits before 2021-01-01"
+    },
+    {
+      "test_year": 2022,
+      "train": "completed exits before 2022-01-01"
+    },
+    {
+      "test_year": 2023,
+      "train": "completed exits before 2023-01-01"
+    },
+    {
+      "test_year": 2024,
+      "train": "completed exits before 2024-01-01"
+    }
+  ],
+  "worktree_clean": true
+}
