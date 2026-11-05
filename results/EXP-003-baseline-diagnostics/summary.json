@@ -1,0 +1,70 @@
+{
+  "configuration": {
+    "analysis_end": "2024-12-31",
+    "baseline_all_in_bps_per_side": 2.0,
+    "cost_sensitivity_bps_per_side": [
+      0,
+      1,
+      2,
+      5,
+      10
+    ],
+    "cost_sensitivity_scope": "full existing backtest engine rerun over unchanged EXP-001 signals",
+    "ema_periods": [
+      20,
+      100
+    ],
+    "holding_duration_units": "elapsed hours",
+    "input_policy": "published EXP-001 artifacts; locked signal panel used only for full-engine cost sensitivity",
+    "minimum_daily_returns_for_yearly_sharpe": 20,
+    "symbols": [
+      "SPY",
+      "QQQ",
+      "IWM",
+      "DIA"
+    ],
+    "year_boundary_timezone": "UTC"
+  },
+  "exp001_reference": {
+    "experiment_id": "EXP-001",
+    "git_commit": "d0eaf2ac5b618773c4f966e23d4ad67b1d585439",
+    "result_directory": "C:\\Users\\PC\\Videos\\Building LLMs APPS\\Target\\PERSONAL_PROJECT\\adaptive-trading-engine\\results\\EXP-001-baseline"
+  },
+  "experiment_id": "EXP-003",
+  "git_commit": "4caa700d7cd8731247a1cd3619db0c9749c9d747",
+  "negative_contributors": {
+    "calendar_years": [
+      2018,
+      2022
+    ],
+    "symbols": []
+  },
+  "portfolio_trade_diagnostics": {
+    "average_loser": -66.83562880606667,
+    "average_winner": 177.47742832599803,
+    "expectancy": 38.302188349837344,
+    "longest_losing_streak": 10,
+    "longest_winning_streak": 8,
+    "profit_factor": 2.0060052531926047,
+    "win_loss_ratio": 2.655431414298124
+  },
+  "positive_contributors": {
+    "calendar_years": [
+      2016,
+      2017,
+      2019,
+      2020,
+      2021,
+      2023,
+      2024
+    ],
+    "symbols": [
+      "SPY",
+      "QQQ",
+      "IWM",
+      "DIA"
+    ]
+  },
+  "signals_sha256": "60a6819e4488b0cb7646e8d3b5ebd6a934bda29ac632d6e2215342a11a72ebfe",
+  "worktree_clean": true
+}
