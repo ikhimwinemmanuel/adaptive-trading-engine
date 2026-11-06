@@ -1,0 +1,181 @@
+{
+  "comparison_against_ema": {
+    "cagr": -0.003071730633815495,
+    "exposure": -0.07295795466930977,
+    "max_drawdown": -0.0005646695462994122,
+    "sharpe": 0.006103124177827213,
+    "total_return": -0.021255160843014265
+  },
+  "comparison_against_exp005": {
+    "published_exp005_summary": "C:\\Users\\PC\\Videos\\Building LLMs APPS\\Target\\PERSONAL_PROJECT\\adaptive-trading-engine\\results\\EXP-005-walk-forward-ml\\summary.json",
+    "published_filtered_metrics": {
+      "cagr": 0.04138367783210484,
+      "completed_trades": 65,
+      "exposure": 0.27963942987347606,
+      "final_equity": 12246.263721563613,
+      "max_drawdown": -0.14137004696916977,
+      "sharpe": 0.5260402963071359,
+      "sortino": 0.7327016123583536,
+      "total_return": 0.22462637215636128,
+      "transaction_costs": 80.59002112002527,
+      "win_rate": 0.38461538461538464
+    },
+    "recomputed_logistic_metrics": {
+      "cagr": 0.04138367783210484,
+      "completed_trades": 65,
+      "exposure": 0.27963942987347606,
+      "final_equity": 12246.263721563613,
+      "max_drawdown": -0.14137004696916977,
+      "return_per_unit_exposure": 0.8032714565967838,
+      "sharpe": 0.5260402963071359,
+      "sortino": 0.7327016123583536,
+      "total_return": 0.22462637215636128,
+      "transaction_costs": 80.59002112002527,
+      "win_rate": 0.38461538461538464
+    }
+  },
+  "entry_threshold": {
+    "operator": ">",
+    "value": 0.0
+  },
+  "exp006_success": false,
+  "experiment_id": "EXP-006",
+  "features": {
+    "binary": [
+      "spy_regime_long"
+    ],
+    "categorical": [
+      "symbol"
+    ],
+    "continuous": [
+      "ema_separation",
+      "ema20_slope",
+      "ema100_slope",
+      "trailing_return",
+      "realized_volatility",
+      "recent_range_to_price",
+      "cross_asset_breadth"
+    ]
+  },
+  "git_commit": "db6b3d28223e1fa39fee60526c7c6da161f70f8e",
+  "leakage_protections": [
+    "fresh preprocessing and Ridge model fitted per fold",
+    "training trade exit must precede test-year boundary",
+    "target values never enter feature matrices",
+    "causal signal-bar features only; no post-entry inputs",
+    "all strategies share fresh-cash OOS boundary normalization",
+    "rejected regimes cannot re-enter before CASH",
+    "2025 and later timestamps are rejected"
+  ],
+  "model_configuration": {
+    "alpha": 1.0,
+    "estimator": "sklearn.linear_model.Ridge",
+    "fit_intercept": true,
+    "hyperparameter_search": false,
+    "preprocessing": "training-fold StandardScaler + passthrough binary + OneHotEncoder(handle_unknown=ignore)"
+  },
+  "multiple_testing_disclosure": "EXP-005 binary classification and EXP-006 return regression are separate attempted ML hypotheses; EXP-005 underperformed and is retained as the control.",
+  "pooled_oos_regression_metrics": {
+    "accepted_entries": 148,
+    "mae": 0.04001052244976509,
+    "pearson_correlation": 0.07102901060787233,
+    "r2": -0.10447091748623194,
+    "rejected_entries": 29,
+    "rmse": 0.06093258991588305,
+    "spearman_correlation": -0.03282491646612767,
+    "test_entries": 177
+  },
+  "source_checksums": {
+    "exp001_summary_sha256": "fab8aedbefcceb40b8041046ed3fdeb0a99fc41b283929e84fd7e436b02c5f46",
+    "exp001_trades_sha256": "ab95a24e5bae2fb0198ab6beda0cdc50c5ac96c2cbb268e820b47271ef4d7d58",
+    "exp004_summary_sha256": "f0a286e8f5fcf4f821dded53adca95bc7d61b2304f20b4372ab93ec069a4e507",
+    "exp005_summary_sha256": "8d2d628e8f609b1a4fb7c9e7f34057c5515f960c729f9d82902b5d60b07df986",
+    "signals_sha256": "60a6819e4488b0cb7646e8d3b5ebd6a934bda29ac632d6e2215342a11a72ebfe"
+  },
+  "success_criteria_details": {
+    "ema_return_per_unit_exposure": 0.8023104620813527,
+    "max_drawdown_tolerance": 0.02,
+    "required_yearly_sharpe_wins": 2,
+    "ridge_return_per_unit_exposure": 0.8681475697358715,
+    "ridge_yearly_sharpe_wins": 4
+  },
+  "success_criteria_evaluation": {
+    "A_sharpe_exceeds_ema": true,
+    "B_max_drawdown_within_2_percentage_points": true,
+    "C_total_return_or_return_per_exposure_improves": true,
+    "D_pooled_spearman_positive": false,
+    "E_sharpe_exceeds_ema_in_at_least_2_years": true
+  },
+  "success_criteria_preregistered": {
+    "A": "Ridge Sharpe > EMA baseline Sharpe",
+    "B": "Ridge max drawdown >= EMA max drawdown - 0.02",
+    "C": "Ridge total return or total_return / exposure exceeds EMA",
+    "D": "pooled OOS Spearman correlation > 0",
+    "E": "Ridge Sharpe exceeds EMA Sharpe in at least 2 of 5 OOS years"
+  },
+  "target_definition": "completed EXP-001 net_trade_return",
+  "trading_metrics": {
+    "ema_baseline": {
+      "cagr": 0.08637299731685188,
+      "completed_trades": 177,
+      "exposure": 0.6392004706050969,
+      "final_equity": 15128.372249337934,
+      "max_drawdown": -0.17991056583517528,
+      "return_per_unit_exposure": 0.8023104620813527,
+      "sharpe": 0.7491775745297592,
+      "sortino": 1.0645795970513503,
+      "total_return": 0.5128372249337934,
+      "transaction_costs": 212.47448518389362,
+      "win_rate": 0.4293785310734463
+    },
+    "exp005_logistic": {
+      "cagr": 0.04138367783210484,
+      "completed_trades": 65,
+      "exposure": 0.27963942987347606,
+      "final_equity": 12246.263721563613,
+      "max_drawdown": -0.14137004696916977,
+      "return_per_unit_exposure": 0.8032714565967838,
+      "sharpe": 0.5260402963071359,
+      "sortino": 0.7327016123583536,
+      "total_return": 0.22462637215636128,
+      "transaction_costs": 80.59002112002527,
+      "win_rate": 0.38461538461538464
+    },
+    "exp006_ridge": {
+      "cagr": 0.08330126668303639,
+      "completed_trades": 148,
+      "exposure": 0.5662425159357871,
+      "final_equity": 14915.82064090779,
+      "max_drawdown": -0.1804752353814747,
+      "return_per_unit_exposure": 0.8681475697358715,
+      "sharpe": 0.7552806987075864,
+      "sortino": 1.0738938554354405,
+      "total_return": 0.4915820640907791,
+      "transaction_costs": 182.32747243013145,
+      "win_rate": 0.4391891891891892
+    }
+  },
+  "walk_forward_folds": [
+    {
+      "test_year": 2020,
+      "train": "completed exits before 2020-01-01"
+    },
+    {
+      "test_year": 2021,
+      "train": "completed exits before 2021-01-01"
+    },
+    {
+      "test_year": 2022,
+      "train": "completed exits before 2022-01-01"
+    },
+    {
+      "test_year": 2023,
+      "train": "completed exits before 2023-01-01"
+    },
+    {
+      "test_year": 2024,
+      "train": "completed exits before 2024-01-01"
+    }
+  ],
+  "worktree_clean": true
+}
