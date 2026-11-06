@@ -49,6 +49,7 @@ def position_fraction(daily_returns: list[float] | tuple[float, ...]) -> tuple[f
 
 def build_volatility_sizing_plan(
     prepared: PreparedBacktest, *, additional_signal_bar_delay: bool = False,
+    observation_end: datetime = HOLDOUT_START,
 ) -> VolatilitySizingPlan:
     """Build entry fractions using only sessions completed before each signal bar."""
 
@@ -63,8 +64,11 @@ def build_volatility_sizing_plan(
     overrides: dict[tuple[str, int], SignalState] = {}
 
     for index, (timestamp, current) in enumerate(prepared.grouped):
-        if timestamp >= HOLDOUT_START:
-            raise ValueError("EXP-008 refuses to access observations from 2025 or later")
+        if timestamp >= observation_end:
+            raise ValueError(
+                f"volatility sizing refuses observations at or after "
+                f"{observation_end.date().isoformat()}"
+            )
         session = timestamp.astimezone(MARKET_TIMEZONE).date()
         if current_session is not None and session != current_session:
             for symbol, close in last_session_close.items():

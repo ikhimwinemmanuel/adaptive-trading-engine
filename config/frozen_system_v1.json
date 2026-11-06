@@ -1,0 +1,75 @@
+{
+  "capital": {
+    "currency": "USD",
+    "initial": 10000.0,
+    "sleeves": 4,
+    "sleeve_fraction": 0.25
+  },
+  "costs": {
+    "commission": 0.0,
+    "combined_friction_bps_per_side": 2.0,
+    "fx": 0.0,
+    "slippage_bps_per_side": 1.0,
+    "spread_bps_per_side": 1.0
+  },
+  "ema_periods": {
+    "fast": 20,
+    "slow": 100
+  },
+  "execution_rule": "signal after aligned hourly bar close; execute at next available aligned hourly bar open",
+  "git_commit": "TO_BE_REPLACED_BY_FREEZE_COMMIT",
+  "holdout": {
+    "end": "2026-09-30",
+    "fresh_initial_capital": 10000.0,
+    "inherited_long_regime": "suppress until CASH, then permit only a fresh holdout CASH-to-LONG transition",
+    "start": "2025-01-01"
+  },
+  "portfolio_constraints": {
+    "fractional_shares": true,
+    "leverage": false,
+    "short_selling": false,
+    "unused_sleeve_capital": "cash"
+  },
+  "primary_success_criteria": {
+    "A": "total return > 0",
+    "B": "Sharpe > same-period EXP-001 baseline Sharpe",
+    "C": "max drawdown > same-period EXP-001 baseline max drawdown",
+    "D": "Sharpe > exposure-matched SPY Sharpe",
+    "E": "total return at 5 bps per side > 0",
+    "all_required": true
+  },
+  "session_alignment_rule": "four-symbol intersection of completed hourly bars; no imputation",
+  "signals": {
+    "cash": "EMA20 <= EMA100",
+    "long": "EMA20 > EMA100"
+  },
+  "sizing_rule": {
+    "annualization": "sqrt(252)",
+    "estimator": "sample standard deviation of daily close-to-close returns",
+    "formula": "min(1.0, 0.15 / annualized_realized_volatility)",
+    "freeze_at_entry": true,
+    "lookback_completed_session_returns": 20,
+    "target_annual_volatility": 0.15,
+    "warmup_policy": "full sleeve allocation when 20 completed-session returns are unavailable"
+  },
+  "source_checksums": {
+    "exp001_summary_sha256": "fab8aedbefcceb40b8041046ed3fdeb0a99fc41b283929e84fd7e436b02c5f46",
+    "exp008_summary_sha256": "7aec0bf2848ce73698c7450c76c8a86eed32791559af3c88bd2fd977da3c7da3",
+    "phase1_signals_sha256": "60a6819e4488b0cb7646e8d3b5ebd6a934bda29ac632d6e2215342a11a72ebfe"
+  },
+  "source_experiment_ids": [
+    "EXP-001",
+    "EXP-005",
+    "EXP-006",
+    "EXP-007",
+    "EXP-008",
+    "EXP-009"
+  ],
+  "strategy_version": "frozen-system-v1",
+  "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA"
+  ]
+}
