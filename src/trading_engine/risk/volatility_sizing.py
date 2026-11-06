@@ -50,8 +50,9 @@ def position_fraction(daily_returns: list[float] | tuple[float, ...]) -> tuple[f
 def build_volatility_sizing_plan(
     prepared: PreparedBacktest, *, additional_signal_bar_delay: bool = False,
     observation_end: datetime = HOLDOUT_START,
+    warmup: PreparedBacktest | None = None,
 ) -> VolatilitySizingPlan:
-    """Build entry fractions using only sessions completed before each signal bar."""
+    """Build entry fractions from completed sessions, optionally seeded by context."""
 
     completed_closes = {symbol: [] for symbol in REQUIRED_SYMBOLS}
     daily_return_history = {symbol: [] for symbol in REQUIRED_SYMBOLS}
@@ -63,46 +64,55 @@ def build_volatility_sizing_plan(
     delayed: dict[str, tuple[SignalState, float | None]] = {}
     overrides: dict[tuple[str, int], SignalState] = {}
 
-    for index, (timestamp, current) in enumerate(prepared.grouped):
-        if timestamp >= observation_end:
-            raise ValueError(
-                f"volatility sizing refuses observations at or after "
-                f"{observation_end.date().isoformat()}"
-            )
-        session = timestamp.astimezone(MARKET_TIMEZONE).date()
-        if current_session is not None and session != current_session:
-            for symbol, close in last_session_close.items():
-                history = completed_closes[symbol]
-                if history:
-                    daily_return_history[symbol].append(close / history[-1] - 1.0)
-                history.append(close)
-        current_session = session
+    if (warmup is not None and warmup.grouped and prepared.grouped
+            and warmup.grouped[-1][0] >= prepared.grouped[0][0]):
+        raise ValueError("volatility warm-up must end before the evaluation panel")
 
-        for symbol in REQUIRED_SYMBOLS:
-            raw = current[symbol].signal
-            if additional_signal_bar_delay and symbol in delayed:
-                due, fraction = delayed.pop(symbol)
-                if due is SignalState.CASH or raw is SignalState.LONG:
-                    overrides[(symbol, index)] = due
-                    if due is SignalState.LONG:
-                        fractions[(symbol, index)] = float(fraction)
+    panels = ((True, warmup.grouped),) if warmup is not None else ()
+    panels += ((False, prepared.grouped),)
+    for is_warmup, grouped in panels:
+        for index, (timestamp, current) in enumerate(grouped):
+            if timestamp >= observation_end:
+                raise ValueError(
+                    f"volatility sizing refuses observations at or after "
+                    f"{observation_end.date().isoformat()}"
+                )
+            session = timestamp.astimezone(MARKET_TIMEZONE).date()
+            if current_session is not None and session != current_session:
+                for symbol, close in last_session_close.items():
+                    history = completed_closes[symbol]
+                    if history:
+                        daily_return_history[symbol].append(close / history[-1] - 1.0)
+                    history.append(close)
+            current_session = session
 
-            if raw is not None and raw is not previous_signal[symbol]:
-                previous_signal[symbol] = raw
-                if raw is SignalState.LONG:
-                    fraction, annualized = position_fraction(daily_return_history[symbol])
-                    positions.append(PositionSize(
-                        symbol, index, timestamp, annualized, fraction,
-                        annualized is None,
-                    ))
-                    if additional_signal_bar_delay:
-                        delayed[symbol] = (SignalState.LONG, fraction)
-                    else:
-                        fractions[(symbol, index)] = fraction
-                elif additional_signal_bar_delay:
-                    delayed[symbol] = (SignalState.CASH, None)
+            for symbol in REQUIRED_SYMBOLS:
+                if not is_warmup:
+                    raw = current[symbol].signal
+                    if additional_signal_bar_delay and symbol in delayed:
+                        due, fraction = delayed.pop(symbol)
+                        if due is SignalState.CASH or raw is SignalState.LONG:
+                            overrides[(symbol, index)] = due
+                            if due is SignalState.LONG:
+                                fractions[(symbol, index)] = float(fraction)
 
-            last_session_close[symbol] = float(current[symbol].feature.bar.close)
+                    if raw is not None and raw is not previous_signal[symbol]:
+                        previous_signal[symbol] = raw
+                        if raw is SignalState.LONG:
+                            fraction, annualized = position_fraction(
+                                daily_return_history[symbol])
+                            positions.append(PositionSize(
+                                symbol, index, timestamp, annualized, fraction,
+                                annualized is None,
+                            ))
+                            if additional_signal_bar_delay:
+                                delayed[symbol] = (SignalState.LONG, fraction)
+                            else:
+                                fractions[(symbol, index)] = fraction
+                        elif additional_signal_bar_delay:
+                            delayed[symbol] = (SignalState.CASH, None)
+
+                last_session_close[symbol] = float(current[symbol].feature.bar.close)
 
     return VolatilitySizingPlan(
         fractions, tuple(positions), overrides if additional_signal_bar_delay else None,

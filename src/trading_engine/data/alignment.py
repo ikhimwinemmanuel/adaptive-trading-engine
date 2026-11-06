@@ -37,7 +37,9 @@ class AlignmentResult:
     missing_observations_per_symbol: dict[str, int]
 
 
-def align_phase_one_bars(bars: Iterable[OHLCVBar]) -> AlignmentResult:
+def align_phase_one_bars(
+    bars: Iterable[OHLCVBar], *, observation_end: datetime = HOLDOUT_START,
+) -> AlignmentResult:
     """Retain only timestamps containing exactly one valid bar for every ETF."""
 
     source = tuple(bars)
@@ -56,8 +58,10 @@ def align_phase_one_bars(bars: Iterable[OHLCVBar]) -> AlignmentResult:
     timestamps_by_symbol = {symbol: set() for symbol in REQUIRED_SYMBOLS}
     for bar in source:
         timestamp = bar.timestamp.astimezone(timezone.utc)
-        if timestamp >= HOLDOUT_START:
-            raise AlignmentError("source bars must be before 2025-01-01")
+        if timestamp >= observation_end:
+            raise AlignmentError(
+                f"source bars must be before {observation_end.date().isoformat()}"
+            )
         by_timestamp[timestamp].append(bar)
         timestamps_by_symbol[bar.symbol].add(timestamp)
 
@@ -67,7 +71,7 @@ def align_phase_one_bars(bars: Iterable[OHLCVBar]) -> AlignmentResult:
         (bar for timestamp in common for bar in by_timestamp[timestamp]),
         key=lambda bar: (bar.timestamp.astimezone(timezone.utc), bar.symbol),
     ))
-    validate_aligned_bars(aligned)
+    validate_aligned_bars(aligned, observation_end=observation_end)
     return AlignmentResult(
         bars=aligned,
         source_row_count=len(source),
@@ -82,7 +86,9 @@ def align_phase_one_bars(bars: Iterable[OHLCVBar]) -> AlignmentResult:
     )
 
 
-def validate_aligned_bars(bars: Iterable[OHLCVBar]) -> None:
+def validate_aligned_bars(
+    bars: Iterable[OHLCVBar], *, observation_end: datetime = HOLDOUT_START,
+) -> None:
     """Validate all structural and value invariants of an aligned panel."""
 
     rows = tuple(bars)
@@ -97,8 +103,10 @@ def validate_aligned_bars(bars: Iterable[OHLCVBar]) -> None:
     groups: dict[datetime, Counter[str]] = defaultdict(Counter)
     for bar in rows:
         timestamp = bar.timestamp.astimezone(timezone.utc)
-        if timestamp >= HOLDOUT_START:
-            raise AlignmentError("aligned bars must be before 2025-01-01")
+        if timestamp >= observation_end:
+            raise AlignmentError(
+                f"aligned bars must be before {observation_end.date().isoformat()}"
+            )
         groups[timestamp][bar.symbol] += 1
     expected = Counter({symbol: 1 for symbol in REQUIRED_SYMBOLS})
     if any(counts != expected for counts in groups.values()):
