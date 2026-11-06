@@ -130,13 +130,14 @@ def run_prepared_backtest(
     config: BacktestConfig = BacktestConfig(),
     *,
     signal_overrides: dict[tuple[str, int], SignalState] | None = None,
+    entry_fractions: dict[tuple[str, int], float] | None = None,
 ) -> BacktestResult:
     """Run a prepared panel, optionally replacing all signals by sparse controls."""
 
     grouped = prepared.grouped
     sleeve_capital = config.initial_capital / len(REQUIRED_SYMBOLS)
     sleeves = {symbol: _Sleeve(sleeve_capital) for symbol in REQUIRED_SYMBOLS}
-    pending: dict[str, tuple[SignalState, datetime]] = {}
+    pending: dict[str, tuple[SignalState, datetime, float]] = {}
     observed_state = {symbol: SignalState.CASH for symbol in REQUIRED_SYMBOLS}
     trades: list[Trade] = []
     points: list[EquityPoint] = []
@@ -146,18 +147,23 @@ def run_prepared_backtest(
         for symbol in REQUIRED_SYMBOLS:
             if symbol not in pending:
                 continue
-            target, signal_timestamp = pending.pop(symbol)
+            target, signal_timestamp, entry_fraction = pending.pop(symbol)
             sleeve = sleeves[symbol]
             open_price = float(current[symbol].feature.bar.open)
             if target is SignalState.LONG and sleeve.shares == 0:
                 execution_price = open_price * (1.0 + config.friction_rate)
-                available = sleeve.cash - config.commission_per_order
+                allocation = sleeve.cash * entry_fraction
+                available = allocation - config.commission_per_order
                 if available <= 0:
                     raise ValueError("commission leaves no cash available for a purchase")
                 shares = available / execution_price
                 cost = shares * (execution_price - open_price) + config.commission_per_order
-                entry_cash = sleeve.cash
-                sleeve.cash = 0.0
+                entry_cash = allocation
+                if entry_fraction == 1.0:
+                    # Preserve the original engine's exact full-sleeve arithmetic.
+                    sleeve.cash = 0.0
+                else:
+                    sleeve.cash -= shares * execution_price + config.commission_per_order
                 sleeve.shares = shares
                 sleeve.entry_cash = entry_cash
                 trades.append(Trade(symbol, TradeSide.BUY, signal_timestamp, timestamp,
@@ -171,7 +177,7 @@ def run_prepared_backtest(
                     raise ValueError("commission would create negative sleeve cash")
                 cost = shares * (open_price - execution_price) + config.commission_per_order
                 realized = proceeds - float(sleeve.entry_cash)
-                sleeve.cash = proceeds
+                sleeve.cash += proceeds
                 sleeve.shares = 0.0
                 sleeve.entry_cash = None
                 trades.append(Trade(symbol, TradeSide.SELL, signal_timestamp, timestamp,
@@ -201,7 +207,11 @@ def run_prepared_backtest(
                       else signal_overrides.get((symbol, bar_index)))
             if signal is not None and signal is not observed_state[symbol]:
                 observed_state[symbol] = signal
-                pending[symbol] = (signal, timestamp)
+                fraction = (1.0 if signal is SignalState.CASH or entry_fractions is None
+                            else float(entry_fractions.get((symbol, bar_index), 1.0)))
+                if not 0.0 < fraction <= 1.0:
+                    raise ValueError("entry fraction must be greater than zero and no more than one")
+                pending[symbol] = (signal, timestamp, fraction)
 
     buy_hold, exposure_matched = _benchmarks(grouped, points, config.initial_capital)
     per_symbol = _per_symbol_statistics(
