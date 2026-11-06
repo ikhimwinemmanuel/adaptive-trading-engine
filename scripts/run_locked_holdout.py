@@ -6,6 +6,7 @@ import shutil
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from trading_engine.backtest.engine import BacktestConfig, PreparedBacktest, run_prepared_backtest
 from trading_engine.backtest.experiment_io import SIGNAL_FIELDS, git_provenance, sha256_file
@@ -18,13 +19,16 @@ from trading_engine.risk.volatility_sizing import build_volatility_sizing_plan
 from trading_engine.strategies.ema_baseline import EMABaselineSignalRow, SignalState
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / "config" / "frozen_system_v1.json"
+CONFIG = ROOT / "config" / "frozen_system_v1_1.json"
 HOLDOUT_DATA = ROOT / "data" / "holdout" / "holdout_signals_hourly.csv"
+HOLDOUT_WARMUP = ROOT / "data" / "holdout" / "holdout_warmup_hourly.csv"
+HOLDOUT_METADATA = ROOT / "data" / "holdout" / "holdout_dataset.metadata.json"
 RESULT_DIR = ROOT / "results" / "HOLDOUT-001"
 EXPERIMENT_ID = "HOLDOUT-001"
-FROZEN_CONFIG_SHA256 = "3b7fad5f23fbf2cfb6871e00899f276684964cf13c7590c6d40cb2e0953d9b6c"
+FROZEN_CONFIG_SHA256 = "cc76796eff5f31d2d934e30becf7395dc24fd9383dad6f0669272f3422944cd7"
 START = datetime(2025, 1, 1, tzinfo=timezone.utc)
 END_EXCLUSIVE = datetime(2026, 10, 1, tzinfo=timezone.utc)
+NEW_YORK = ZoneInfo("America/New_York")
 
 
 def _validate_frozen_config(path):
@@ -33,7 +37,7 @@ def _validate_frozen_config(path):
         raise ValueError("frozen configuration checksum mismatch")
     config = json.loads(path.read_text(encoding="utf-8"))
     required = {
-        "strategy_version": "frozen-system-v1",
+        "strategy_version": "system-freeze-v1.1",
         "symbols": ["SPY", "QQQ", "IWM", "DIA"],
         "ema_periods": {"fast": 20, "slow": 100},
     }
@@ -60,6 +64,14 @@ def _optional_float(value): return None if not value.strip() else float(value)
 
 
 def _read_holdout_rows(path):
+    return _read_signal_panel(path, warmup=False)
+
+
+def _read_warmup_rows(path):
+    return _read_signal_panel(path, warmup=True)
+
+
+def _read_signal_panel(path, *, warmup):
     with path.open("r", encoding="utf-8", newline="") as source:
         reader = csv.DictReader(source)
         if reader.fieldnames != list(SIGNAL_FIELDS):
@@ -67,14 +79,18 @@ def _read_holdout_rows(path):
         rows = []
         for raw in reader:
             timestamp = datetime.fromisoformat(raw["timestamp"]).astimezone(timezone.utc)
-            if timestamp < START: raise ValueError("holdout contains data before 2025-01-01")
-            if timestamp >= END_EXCLUSIVE: raise ValueError("holdout contains data after 2026-09-30")
+            if warmup:
+                if timestamp >= START:
+                    raise ValueError("holdout warm-up contains data from 2025 or later")
+            else:
+                if timestamp < START: raise ValueError("holdout contains data before 2025-01-01")
+                if timestamp >= END_EXCLUSIVE: raise ValueError("holdout contains data after 2026-09-30")
             signal = None if not raw["signal"].strip() else SignalState(raw["signal"])
             rows.append(EMABaselineSignalRow(EMAFeatureRow(OHLCVBar(
                 raw["symbol"], timestamp, float(raw["open"]), float(raw["high"]),
                 float(raw["low"]), float(raw["close"]), float(raw["volume"])),
                 _optional_float(raw["ema_20"]), _optional_float(raw["ema_100"])), signal))
-    if not rows: raise ValueError("holdout dataset is empty")
+    if not rows: raise ValueError("holdout context dataset is empty")
     problems = {k: v for k, v in validate_bars(r.feature.bar for r in rows).items() if v}
     if problems: raise ValueError(f"holdout rows failed validation: {problems}")
     ordered = sorted(rows, key=lambda r: (r.feature.bar.timestamp, r.feature.bar.symbol))
@@ -83,10 +99,14 @@ def _read_holdout_rows(path):
     for row in rows: counts[row.feature.bar.timestamp][row.feature.bar.symbol] += 1
     expected = Counter({symbol: 1 for symbol in REQUIRED_SYMBOLS})
     if any(count != expected for count in counts.values()):
-        raise ValueError("holdout bars are not aligned across the frozen universe")
+        raise ValueError("holdout context bars are not aligned across the frozen universe")
     grouped = tuple((timestamp, {r.feature.bar.symbol: r for r in rows
                                   if r.feature.bar.timestamp == timestamp})
                     for timestamp in sorted(counts))
+    if warmup:
+        sessions = {timestamp.astimezone(NEW_YORK).date() for timestamp in counts}
+        if len(sessions) != 21:
+            raise ValueError("holdout warm-up must contain exactly 21 completed sessions")
     return PreparedBacktest(grouped)
 
 
@@ -140,15 +160,28 @@ def evaluate_success(primary, baseline, matched, stress):
     return criteria, all(criteria.values())
 
 
-def run_holdout(*, dataset_path=HOLDOUT_DATA, config_path=CONFIG, result_dir=RESULT_DIR):
+def run_holdout(*, dataset_path=HOLDOUT_DATA, warmup_path=HOLDOUT_WARMUP,
+                metadata_path=HOLDOUT_METADATA, config_path=CONFIG,
+                result_dir=RESULT_DIR):
     commit = git_provenance(ROOT, EXPERIMENT_ID)
     if result_dir.exists(): raise FileExistsError(f"HOLDOUT-001 exists; refusing overwrite: {result_dir}")
     config, config_hash = _validate_frozen_config(config_path)
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    dataset_hash = sha256_file(dataset_path)
+    warmup_hash = sha256_file(warmup_path)
+    if metadata.get("holdout_signals_sha256") != dataset_hash:
+        raise ValueError("holdout signal dataset checksum mismatch")
+    if metadata.get("holdout_warmup_sha256") != warmup_hash:
+        raise ValueError("holdout warm-up dataset checksum mismatch")
+    if metadata.get("freeze_config_sha256") != config_hash:
+        raise ValueError("holdout metadata frozen-config checksum mismatch")
+    warmup = _read_warmup_rows(warmup_path)
     prepared = _read_holdout_rows(dataset_path)
     overrides = holdout_signal_overrides(prepared)
     base_config = BacktestConfig(10_000, 1, 1, 0)
     baseline = run_prepared_backtest(prepared, base_config, signal_overrides=overrides)
-    sizing = build_volatility_sizing_plan(prepared, observation_end=END_EXCLUSIVE)
+    sizing = build_volatility_sizing_plan(
+        prepared, observation_end=END_EXCLUSIVE, warmup=warmup)
     primary = run_prepared_backtest(prepared, base_config, signal_overrides=overrides,
                                     entry_fractions=sizing.entry_fractions)
     stress = run_prepared_backtest(prepared, BacktestConfig(10_000, 5, 0, 0),
@@ -159,7 +192,9 @@ def run_holdout(*, dataset_path=HOLDOUT_DATA, config_path=CONFIG, result_dir=RES
     buy_hold = _curve_metrics(primary.buy_and_hold_spy, 10_000, 1.0)
     criteria, success = evaluate_success(primary_metrics, baseline_metrics, matched, stress_metrics)
     summary = {"experiment_id": EXPERIMENT_ID, "git_commit": commit,
-               "dataset_sha256": sha256_file(dataset_path),
+               "dataset_sha256": dataset_hash,
+               "holdout_signals_sha256": dataset_hash,
+               "holdout_warmup_sha256": warmup_hash,
                "frozen_config_sha256": config_hash,
                "exact_period": config["holdout"], "primary_metrics": primary_metrics,
                "exp001_metrics": baseline_metrics, "exposure_matched_spy_metrics": matched,
