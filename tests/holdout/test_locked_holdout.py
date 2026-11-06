@@ -8,9 +8,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import scripts.run_locked_holdout as holdout
+import scripts.build_locked_holdout_dataset as holdout_builder
 
 from trading_engine.backtest.engine import BacktestConfig, PreparedBacktest, prepare_backtest, run_prepared_backtest
 from trading_engine.backtest.experiment_io import SIGNAL_FIELDS, read_signal_rows
+from trading_engine.backtest.experiment_io import sha256_file
 from trading_engine.data.alignment import REQUIRED_SYMBOLS
 from trading_engine.data.models import OHLCVBar
 from trading_engine.features.ema import EMAFeatureRow
@@ -35,6 +37,20 @@ def prepared_panel(states, start=datetime(2025, 1, 2, 15, tzinfo=UTC)):
     return PreparedBacktest(tuple(grouped))
 
 
+def volatility_warmup():
+    grouped = []
+    for index in range(21):
+        timestamp = datetime(2024, 12, 1, 20, tzinfo=UTC) + timedelta(days=index)
+        current = {}
+        for symbol in REQUIRED_SYMBOLS:
+            price = 100 * (1.04 if index % 2 else .96) ** index
+            current[symbol] = EMABaselineSignalRow(
+                EMAFeatureRow(OHLCVBar(symbol, timestamp, price, price, price,
+                                      price, 1_000), 101, 100), SignalState.CASH)
+        grouped.append((timestamp, current))
+    return PreparedBacktest(tuple(grouped))
+
+
 def write_signal_csv(path, timestamp):
     with path.open("w", encoding="utf-8", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=SIGNAL_FIELDS, lineterminator="\n")
@@ -47,9 +63,30 @@ def write_signal_csv(path, timestamp):
 
 
 class FrozenConfigurationTests(unittest.TestCase):
+    def test_v1_and_v1_1_have_immutable_distinct_checksums(self):
+        v1 = ROOT / "config" / "frozen_system_v1.json"
+        v1_1 = ROOT / "config" / "frozen_system_v1_1.json"
+        self.assertEqual(sha256_file(v1),
+                         "3b7fad5f23fbf2cfb6871e00899f276684964cf13c7590c6d40cb2e0953d9b6c")
+        self.assertEqual(sha256_file(v1_1),
+                         "cc76796eff5f31d2d934e30becf7395dc24fd9383dad6f0669272f3422944cd7")
+        self.assertEqual(holdout.CONFIG, v1_1)
+
+    def test_original_v1_is_rejected_for_holdout001(self):
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            holdout._validate_frozen_config(
+                ROOT / "config" / "frozen_system_v1.json")
+
+    def test_builder_and_runner_default_exclusively_to_v1_1(self):
+        self.assertEqual(holdout.CONFIG.name, "frozen_system_v1_1.json")
+        source = inspect.getsource(holdout_builder.main)
+        self.assertIn('"frozen_system_v1_1.json"', source)
+        self.assertNotIn('"frozen_system_v1.json"', source)
+
     def test_frozen_config_is_exact_exp008_configuration(self):
         config, digest = holdout._validate_frozen_config(holdout.CONFIG)
         self.assertEqual(digest, holdout.FROZEN_CONFIG_SHA256)
+        self.assertEqual(config["strategy_version"], "system-freeze-v1.1")
         self.assertEqual(config["ema_periods"], {"fast": 20, "slow": 100})
         self.assertEqual(config["sizing_rule"]["lookback_completed_session_returns"], 20)
         self.assertEqual(config["sizing_rule"]["target_annual_volatility"], .15)
@@ -76,7 +113,8 @@ class FrozenConfigurationTests(unittest.TestCase):
     def test_runner_contains_no_tuning_hook(self):
         signature = inspect.signature(holdout.run_holdout)
         self.assertEqual(tuple(signature.parameters),
-                         ("dataset_path", "config_path", "result_dir"))
+                         ("dataset_path", "warmup_path", "metadata_path",
+                          "config_path", "result_dir"))
         source = inspect.getsource(holdout.run_holdout).lower()
         for forbidden in ("optimize", "parameter_search", "threshold_search",
                           "model_selection", "risk_budget"):
@@ -123,6 +161,44 @@ class HoldoutBoundaryTests(unittest.TestCase):
         self.assertEqual(baseline.equity_curve[0].cash, 10_000)
         self.assertEqual(primary.equity_curve[0].cash, 10_000)
         self.assertEqual(baseline.equity_curve[0], primary.equity_curve[0])
+
+    def test_early_2025_sizing_uses_completed_2024_sessions(self):
+        prepared = prepared_panel([SignalState.LONG, SignalState.LONG])
+        with_context = build_volatility_sizing_plan(
+            prepared, observation_end=holdout.END_EXCLUSIVE,
+            warmup=volatility_warmup())
+        without_context = build_volatility_sizing_plan(
+            prepared, observation_end=holdout.END_EXCLUSIVE)
+        self.assertIsNotNone(with_context.positions[0].annualized_volatility)
+        self.assertLess(with_context.positions[0].position_fraction, 1.0)
+        self.assertEqual(without_context.positions[0].position_fraction, 1.0)
+
+    def test_warmup_cannot_enter_holdout_trades_equity_or_pnl(self):
+        prepared = prepared_panel([SignalState.CASH, SignalState.LONG,
+                                   SignalState.LONG])
+        sizing = build_volatility_sizing_plan(
+            prepared, observation_end=holdout.END_EXCLUSIVE,
+            warmup=volatility_warmup())
+        result = run_prepared_backtest(
+            prepared, BacktestConfig(10_000, 0, 0, 0),
+            signal_overrides=holdout.holdout_signal_overrides(prepared),
+            entry_fractions=sizing.entry_fractions)
+        self.assertEqual(len(result.equity_curve), len(prepared.grouped))
+        self.assertEqual(result.equity_curve[0].cash, 10_000)
+        self.assertTrue(all(point.timestamp.year >= 2025 for point in result.equity_curve))
+        self.assertTrue(all(trade.execution_timestamp.year >= 2025 for trade in result.trades))
+        self.assertTrue(all(trade.signal_timestamp.year >= 2025 for trade in result.trades))
+
+    def test_future_holdout_prices_cannot_change_early_context_sizing(self):
+        prefix = prepared_panel([SignalState.LONG, SignalState.LONG])
+        extended = prepared_panel([SignalState.LONG, SignalState.LONG,
+                                   SignalState.CASH, SignalState.LONG])
+        warmup = volatility_warmup()
+        first = build_volatility_sizing_plan(
+            prefix, observation_end=holdout.END_EXCLUSIVE, warmup=warmup)
+        second = build_volatility_sizing_plan(
+            extended, observation_end=holdout.END_EXCLUSIVE, warmup=warmup)
+        self.assertEqual(first.positions[0], second.positions[0])
 
     def test_success_criteria_are_deterministic_and_all_required(self):
         primary = {"total_return": .1, "sharpe": 1.2, "max_drawdown": -.1}
