@@ -13,7 +13,9 @@ from trading_engine.data.alignment import REQUIRED_SYMBOLS, sha256_file, write_b
 from trading_engine.data.models import OHLCVBar
 from trading_engine.data.session_filter import get_nyse_regular_sessions, phase_one_bar_starts
 from trading_engine.features.ema import calculate_ema_features
-from trading_engine.forward.data import build_forward_warmup, fetch_completed_forward_bars
+from trading_engine.forward.data import (
+    ForwardDataAccessError, build_forward_warmup, fetch_completed_forward_bars,
+)
 from trading_engine.forward.engine import ForwardEngine, STRATEGIES
 from trading_engine.forward.io import read_bars_csv
 
@@ -39,6 +41,12 @@ class FakeClient:
     def fetch_bars(self, symbols, start, end, *, feed):
         self.calls.append((tuple(symbols), start, end, feed))
         return list(self.bars)
+
+
+class SubscriptionErrorClient(FakeClient):
+    def fetch_bars(self, symbols, start, end, *, feed):
+        self.calls.append((tuple(symbols), start, end, feed))
+        raise RuntimeError("subscription does not permit querying recent SIP data")
 
 
 class ForwardDataTests(unittest.TestCase):
@@ -67,6 +75,49 @@ class ForwardDataTests(unittest.TestCase):
                                  "ema_20": 1, "ema_100": 1, "signal": "CASH"})
         hold_meta.write_text(json.dumps({"holdout_signals_sha256": sha256_file(hold_path)}))
         return development, holdout, dev_path, dev_meta, hold_path, hold_meta
+
+    def test_future_activation_fails_before_client_invocation_in_utc(self):
+        client = FakeClient(())
+        activation = datetime.fromisoformat("2026-11-09T09:30:00-05:00")
+        now = datetime.fromisoformat("2026-11-09T14:29:59+00:00")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "pre-activation history must actually exist"):
+                build_forward_warmup(client, root=Path.cwd(), activation=activation,
+                    development_path=root / "missing-development.csv",
+                    development_metadata_path=root / "missing-development.json",
+                    holdout_path=root / "missing-holdout.csv",
+                    holdout_metadata_path=root / "missing-holdout.json",
+                    output_path=root / "warmup.csv", metadata_path=root / "warmup.json",
+                    now_utc=now)
+        self.assertEqual(client.calls, [])
+
+    def test_recent_sip_subscription_error_has_forward_specific_message(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, _, dev_path, dev_meta, hold_path, hold_meta = self._sources(root)
+            client = SubscriptionErrorClient(())
+            activation = datetime(2026, 10, 2, 14, tzinfo=timezone.utc)
+            with self.assertRaisesRegex(ForwardDataAccessError, "no IEX fallback was attempted"):
+                build_forward_warmup(client, root=Path.cwd(), activation=activation,
+                    development_path=dev_path, development_metadata_path=dev_meta,
+                    holdout_path=hold_path, holdout_metadata_path=hold_meta,
+                    output_path=root / "out.csv", metadata_path=root / "out.json",
+                    now_utc=datetime(2026, 10, 3, tzinfo=timezone.utc))
+            self.assertEqual(client.calls[0][3], DataFeed.SIP)
+
+    def test_current_time_must_be_timezone_aware_before_any_request(self):
+        client = FakeClient(())
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ValueError, "current UTC time must be timezone-aware"):
+                build_forward_warmup(client, root=Path.cwd(),
+                    activation=datetime(2026, 10, 2, tzinfo=timezone.utc),
+                    development_path=root / "d.csv", development_metadata_path=root / "d.json",
+                    holdout_path=root / "h.csv", holdout_metadata_path=root / "h.json",
+                    output_path=root / "o.csv", metadata_path=root / "o.json",
+                    now_utc=datetime(2026, 10, 3))
+        self.assertEqual(client.calls, [])
 
     def test_canonical_builder_preserves_continuous_ema_and_volatility_context(self):
         with TemporaryDirectory() as directory:
