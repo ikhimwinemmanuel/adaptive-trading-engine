@@ -1,0 +1,84 @@
+{
+  "buy_and_hold_spy_metrics": {
+    "cagr": 0.17145830265043194,
+    "exposure": 1.0,
+    "final_equity": 13173.571996268012,
+    "max_drawdown": -0.19314118449282347,
+    "sharpe": 1.0816189739480477,
+    "sortino": 1.6156638755603623,
+    "total_return": 0.3173571996268012
+  },
+  "dataset_sha256": "a83f92174f09d2ee0163d7505b22b5c15cab5dc9c1860845595e27649a1087d0",
+  "exact_period": {
+    "end": "2026-09-30",
+    "fresh_initial_capital": 10000.0,
+    "inherited_long_regime": "suppress until CASH, then permit only a fresh holdout CASH-to-LONG transition",
+    "start": "2025-01-01",
+    "warmup_contract": {
+      "performance_inclusion": false,
+      "purpose": "causal volatility state initialization only",
+      "required_completed_pre_holdout_sessions": 21
+    }
+  },
+  "exp001_metrics": {
+    "cagr": 0.09212443564340189,
+    "completed_trades": 68,
+    "exposure": 0.6580906357528845,
+    "final_equity": 11658.956567179292,
+    "max_drawdown": -0.0841657887290389,
+    "return_per_unit_exposure": 0.2520863353846954,
+    "sharpe": 0.9533481869631715,
+    "sortino": 1.399760971106012,
+    "total_return": 0.16589565671792905,
+    "transaction_costs": 77.90775390296541,
+    "turnover": 38.953876951487416
+  },
+  "experiment_id": "HOLDOUT-001",
+  "exposure_matched_spy_metrics": {
+    "cagr": 0.03672521111028937,
+    "exposure": 0.485555227690694,
+    "final_equity": 10648.338709377313,
+    "max_drawdown": -0.062224298013353274,
+    "sharpe": 0.6050655748934243,
+    "sortino": 0.8051648484309486,
+    "total_return": 0.06483387093773119
+  },
+  "frozen_config_sha256": "cc76796eff5f31d2d934e30becf7395dc24fd9383dad6f0669272f3422944cd7",
+  "git_commit": "59cdad1c2273547fbf93cae0ab7da7e1250dc88b",
+  "holdout_signals_sha256": "a83f92174f09d2ee0163d7505b22b5c15cab5dc9c1860845595e27649a1087d0",
+  "holdout_success": false,
+  "holdout_warmup_sha256": "3fc0703452d4b4b4f75268dedd7e2514f20e7f14a1a7252cc76433ca92a589ed",
+  "primary_5bps_metrics": {
+    "cagr": 0.02688268713968789,
+    "completed_trades": 68,
+    "exposure": 0.4855033059443924,
+    "final_equity": 10472.881069513764,
+    "max_drawdown": -0.07200990874157076,
+    "return_per_unit_exposure": 0.09740017497798997,
+    "sharpe": 0.4154688466921214,
+    "sortino": 0.5701350123191808,
+    "total_return": 0.04728810695137642,
+    "transaction_costs": 152.24059779161553,
+    "turnover": 30.448119558326812
+  },
+  "primary_metrics": {
+    "cagr": 0.03208270706798921,
+    "completed_trades": 68,
+    "exposure": 0.485555227690694,
+    "final_equity": 10565.424485502193,
+    "max_drawdown": -0.06897454286800264,
+    "return_per_unit_exposure": 0.11644905733820597,
+    "sharpe": 0.48869836526552257,
+    "sortino": 0.6732381737954017,
+    "total_return": 0.05654244855021928,
+    "transaction_costs": 61.17081355204612,
+    "turnover": 30.585406776026783
+  },
+  "success_criteria": {
+    "A_positive_total_return": true,
+    "B_sharpe_exceeds_exp001": false,
+    "C_drawdown_better_than_exp001": true,
+    "D_sharpe_exceeds_exposure_matched_spy": false,
+    "E_profitable_at_5_bps_per_side": true
+  }
+}
