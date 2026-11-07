@@ -40,15 +40,29 @@ class ForwardWarmupArtifacts:
     sha256: str
 
 
+class ForwardDataAccessError(RuntimeError):
+    """A forward-data entitlement or availability failure."""
+
+
 def build_forward_warmup(
     client: AlpacaHistoricalDataClient, *, root: Path, activation: datetime,
     development_path: Path, development_metadata_path: Path,
     holdout_path: Path, holdout_metadata_path: Path,
     output_path: Path, metadata_path: Path, feed: DataFeed = DataFeed.SIP,
+    now_utc: datetime | None = None,
 ) -> ForwardWarmupArtifacts:
     """Build full causal history through the instant before activation."""
 
     activation = _aware_utc("activation", activation)
+    current = _aware_utc(
+        "current UTC time",
+        datetime.now(timezone.utc) if now_utc is None else now_utc,
+    )
+    if activation > current:
+        raise ValueError(
+            "canonical FORWARD-001 warm-up cannot be built before activation; "
+            "all pre-activation history must actually exist before publication"
+        )
     if feed is not DataFeed.SIP:
         raise ValueError("FORWARD-001 is SIP-versioned; refusing feed substitution")
     post_holdout_start = datetime.combine(POST_HOLDOUT_DATE, time.min, _NY).astimezone(timezone.utc)
@@ -74,8 +88,7 @@ def build_forward_warmup(
     if development and holdout and development[-1].timestamp >= holdout[0].timestamp:
         raise ValueError("canonical development and holdout histories overlap")
 
-    raw = tuple(client.fetch_bars(REQUIRED_SYMBOLS, post_holdout_start, activation,
-                                  feed=DataFeed.SIP))
+    raw = _fetch_sip(client, post_holdout_start, activation)
     _validate_download(raw, lower_bound=post_holdout_start, upper_bound=activation)
     completed_raw = tuple(bar for bar in raw
                           if bar.timestamp.astimezone(timezone.utc) + BAR_DURATION <= activation)
@@ -156,7 +169,7 @@ def fetch_completed_forward_bars(
     request_start = last + BAR_DURATION
     if request_start >= observed:
         raise ValueError("no completed interval can exist after last processed timestamp")
-    raw = tuple(client.fetch_bars(REQUIRED_SYMBOLS, request_start, observed, feed=DataFeed.SIP))
+    raw = _fetch_sip(client, request_start, observed)
     _validate_download(raw, lower_bound=request_start, upper_bound=observed)
     complete = tuple(bar for bar in raw
                      if bar.timestamp.astimezone(timezone.utc) + BAR_DURATION <= observed)
@@ -208,6 +221,21 @@ def _verify_metadata_checksum(path: Path, metadata_path: Path, key: str) -> str:
     if metadata.get(key) != checksum:
         raise ValueError(f"canonical source checksum mismatch: {path.name}")
     return checksum
+
+
+def _fetch_sip(client: AlpacaHistoricalDataClient, start: datetime,
+               end: datetime) -> tuple[OHLCVBar, ...]:
+    try:
+        return tuple(client.fetch_bars(REQUIRED_SYMBOLS, start, end, feed=DataFeed.SIP))
+    except Exception as error:
+        message = str(error).lower()
+        if "subscription" in message and ("sip" in message or "recent" in message):
+            raise ForwardDataAccessError(
+                "FORWARD-001 SIP data is unavailable for the requested recent interval "
+                "under the current Alpaca subscription; no IEX fallback was attempted. "
+                "Build only when the configured SIP entitlement can serve the full interval."
+            ) from error
+        raise
 
 
 def _aware_utc(name: str, value: datetime) -> datetime:
