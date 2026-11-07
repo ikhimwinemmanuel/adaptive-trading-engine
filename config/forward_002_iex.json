@@ -1,0 +1,37 @@
+{
+  "adjustment": "all",
+  "costs": {
+    "commission": 0,
+    "fx": 0,
+    "slippage_bps_per_side": 1,
+    "spread_bps_per_side": 1
+  },
+  "experiment_id": "FORWARD-002-IEX",
+  "feed": "iex",
+  "initial_capital_per_strategy": 10000,
+  "mode": "PAPER_ONLY",
+  "strategies": {
+    "primary": {
+      "ema_fast": 20,
+      "ema_slow": 100,
+      "name": "EXP-001",
+      "sleeves": 4
+    },
+    "shadow": {
+      "annualization": "sqrt(252)",
+      "ema_fast": 20,
+      "ema_slow": 100,
+      "name": "EXP-008",
+      "target_annual_volatility": 0.15,
+      "volatility_lookback_completed_sessions": 20
+    }
+  },
+  "symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "DIA"
+  ],
+  "timeframe": "1 hour",
+  "warmup_start": "2025-01-01T00:00:00+00:00"
+}
