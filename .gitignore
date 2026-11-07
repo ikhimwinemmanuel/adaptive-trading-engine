@@ -4,6 +4,7 @@ __pycache__/
 .env
 /data/raw/
 /data/processed/
+/data/forward/FORWARD-002-IEX/
 
 # Keep experiment summaries trackable; ignore generated detailed artifacts.
 /results/**/trades.csv
