@@ -13,6 +13,7 @@ from trading_engine.data.alignment import REQUIRED_SYMBOLS
 from trading_engine.data.models import OHLCVBar
 from trading_engine.data.session_filter import (
     BAR_DURATION, get_nyse_regular_sessions, is_phase_one_session_start,
+    phase_one_bar_starts,
 )
 from trading_engine.data.validation import validate_bars
 from trading_engine.execution.paper_broker import PaperBroker, PaperFill, Sleeve
@@ -105,8 +106,7 @@ class ForwardEngine:
             raise ForwardError("observed_at must be timezone-aware")
         grouped = self._validated_panel(bars, require_complete_at=observed_at)
         if grouped and max_staleness is not None:
-            latest_end = grouped[-1][0] + BAR_DURATION
-            if observed_at.astimezone(timezone.utc) - latest_end > max_staleness:
+            if _newer_completed_eligible_bars(grouped[-1][0], observed_at):
                 raise ForwardError("latest forward bar is stale")
         for timestamp, current in grouped:
             if timestamp < self.activation:
@@ -214,7 +214,6 @@ class ForwardEngine:
                 raise ForwardError("incomplete hourly bar")
             output.append((timestamp, current))
         return output
-
     def to_dict(self) -> dict[str, object]:
         return {
             "version": "FORWARD-001-state-v1", "activation": self.activation.isoformat(),
@@ -280,3 +279,26 @@ class ForwardEngine:
                         for f in data["fills"]]
         broker.cumulative_transaction_costs = data["cumulative_transaction_costs"]
         return broker
+
+
+def _newer_completed_eligible_bars(
+    latest_bar_start: datetime, observed_at: datetime,
+) -> tuple[datetime, ...]:
+    """Return eligible NYSE bar starts missing after the latest batch bar.
+
+    Wall-clock time outside an official session is irrelevant. A bar becomes
+    expected only when its full one-hour interval has completed.
+    """
+
+    latest = latest_bar_start.astimezone(timezone.utc)
+    observed = observed_at.astimezone(timezone.utc)
+    start_date = latest.astimezone(_NY).date()
+    end_date = observed.astimezone(_NY).date()
+    sessions = get_nyse_regular_sessions(start_date, end_date)
+    return tuple(
+        start.astimezone(timezone.utc)
+        for session in sessions.values()
+        for start in phase_one_bar_starts(session)
+        if start.astimezone(timezone.utc) > latest
+        and start.astimezone(timezone.utc) + BAR_DURATION <= observed
+    )
