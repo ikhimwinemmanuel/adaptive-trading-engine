@@ -25,6 +25,7 @@ from trading_engine.data.session_filter import (
 )
 from trading_engine.data.validation import validate_bars
 from trading_engine.features.ema import calculate_ema_features
+from trading_engine.forward.engine import newer_completed_eligible_bar_starts
 
 EXPERIMENT_ID = "FORWARD-002-IEX"
 WARMUP_START = datetime(2025, 1, 1, tzinfo=timezone.utc)
@@ -124,17 +125,23 @@ def fetch_iex_completed_bars(
     _require_iex(feed)
     if output_path.exists():
         raise FileExistsError("refusing to overwrite FORWARD-002-IEX bar batch")
+    expected = newer_completed_eligible_bar_starts(last, observed)
+    if not expected:
+        return ()
     start = last + BAR_DURATION
-    if start >= observed:
-        raise ValueError("no completed interval exists after last processed timestamp")
     raw = _fetch_iex(client, start, observed)
     _validate_download(raw, start, observed)
+    if not raw:
+        raise ValueError("new completed IEX bars should exist, but the provider returned none")
     complete = tuple(bar for bar in raw if bar.timestamp.astimezone(timezone.utc) + BAR_DURATION <= observed)
     if not complete:
-        raise ValueError("no new completed IEX hourly bars are available")
+        raise ValueError("new completed IEX bars should exist, but none were fully complete")
     alignment = align_phase_one_bars(filter_phase_one_session_bars(complete), observation_end=observed)
-    if not alignment.bars:
-        raise ValueError("no complete four-symbol IEX timestamps are available")
+    aligned_timestamps = {bar.timestamp.astimezone(timezone.utc) for bar in alignment.bars}
+    if set(expected) - aligned_timestamps:
+        raise ValueError(
+            "IEX response is missing one or more expected complete four-symbol timestamps"
+        )
     temporary = _temp(output_path)
     try:
         write_bars(temporary, alignment.bars); os.replace(temporary, output_path)

@@ -23,6 +23,9 @@ def main():
     now = datetime.now(timezone.utc) if args.observed_at is None else datetime.fromisoformat(args.observed_at)
     rows = fetch_iex_completed_bars(AlpacaHistoricalDataClient(),
         last_processed_timestamp=last, observed_at=now, output_path=output, feed=DataFeed.IEX)
+    if not rows:
+        print("No new completed bars available.")
+        return
     print(f"Wrote {len(rows):,} completed IEX rows to {output}")
 
 if __name__ == "__main__": main()

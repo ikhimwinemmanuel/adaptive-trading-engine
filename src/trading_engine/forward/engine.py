@@ -106,7 +106,7 @@ class ForwardEngine:
             raise ForwardError("observed_at must be timezone-aware")
         grouped = self._validated_panel(bars, require_complete_at=observed_at)
         if grouped and max_staleness is not None:
-            if _newer_completed_eligible_bars(grouped[-1][0], observed_at):
+            if newer_completed_eligible_bar_starts(grouped[-1][0], observed_at):
                 raise ForwardError("latest forward bar is stale")
         for timestamp, current in grouped:
             if timestamp < self.activation:
@@ -281,7 +281,7 @@ class ForwardEngine:
         return broker
 
 
-def _newer_completed_eligible_bars(
+def newer_completed_eligible_bar_starts(
     latest_bar_start: datetime, observed_at: datetime,
 ) -> tuple[datetime, ...]:
     """Return eligible NYSE bar starts missing after the latest batch bar.
@@ -292,6 +292,8 @@ def _newer_completed_eligible_bars(
 
     latest = latest_bar_start.astimezone(timezone.utc)
     observed = observed_at.astimezone(timezone.utc)
+    if observed <= latest:
+        return ()
     start_date = latest.astimezone(_NY).date()
     end_date = observed.astimezone(_NY).date()
     sessions = get_nyse_regular_sessions(start_date, end_date)
