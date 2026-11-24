@@ -16,6 +16,18 @@ Run the normal daily transaction:
 .\.venv\Scripts\python.exe scripts\run_forward_002_daily.py
 ```
 
+## Slack notifications
+
+Set `SLACK_WEBHOOK_URL` in the local `.env` file or process environment. The URL is read only from the environment and is never included in logs, run records, test fixtures, or terminal output.
+
+After a state-changing success, the runner sends one summary followed by one message for every new BUY or SELL fill. Normal `NO_DATA` and dry runs send nothing. A runner failure sends a safe failure summary. Slack timeout, configuration, or HTTP failures never roll back or otherwise control trading state; they are recorded as notification failures while a successfully committed trading run remains successful.
+
+Test delivery without loading state, fetching market data, processing bars, or creating trades:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_forward_002_daily.py --test-slack
+```
+
 ## Windows Task Scheduler
 
 Create the task manually; this project deliberately does not install one. Use this action:
