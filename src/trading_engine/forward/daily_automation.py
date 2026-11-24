@@ -23,6 +23,9 @@ from trading_engine.forward.forward_002_iex import (
 )
 from trading_engine.forward.io import read_bars_csv, sha256_file
 from trading_engine.forward.reporting import current_report
+from trading_engine.forward.slack_notifier import (
+    SlackNotifier, failure_message, success_message, trade_message,
+)
 
 RUNNER_VERSION = "FORWARD-002-IEX-daily-v1"
 _NY = ZoneInfo("America/New_York")
@@ -98,13 +101,14 @@ class RunnerLock:
 def run_daily(
     *, paths: DailyPaths, client: AlpacaHistoricalDataClient,
     observed_at: datetime, dry_run: bool = False, git_commit: str | None = None,
-    report_fn=current_report, save_fn=None,
+    report_fn=current_report, save_fn=None, notifier: SlackNotifier | None = None,
 ) -> dict[str, object]:
     """Run one locked fetch/validate/process/report transaction."""
 
     if observed_at.tzinfo is None or observed_at.utcoffset() is None:
         raise ValueError("observed_at must be timezone-aware")
     observed = observed_at.astimezone(timezone.utc)
+    notifier = SlackNotifier() if notifier is None else notifier
     commit = git_commit or _git_commit(paths.repo_root)
     run_stamp = observed.strftime("%Y-%m-%dT%H%M%SZ")
     log_path = _unique_path(paths.logs, f"run_{run_stamp}", ".jsonl")
@@ -133,19 +137,22 @@ def run_daily(
         if dry_run:
             record.update({"processing_status": "DRY_RUN", "expected_bar_count": len(expected),
                            "new_last_processed_timestamp": _iso(previous),
-                           "state_checksum_after": before_checksum})
+                           "state_checksum_after": before_checksum,
+                           "notification_status": "NOT_SENT"})
             _finish_record(paths, run_stamp, record); return record
         if not expected:
             record.update({"processing_status": "NO_DATA",
                            "message": "no new completed session data",
                            "new_last_processed_timestamp": _iso(previous),
-                           "state_checksum_after": before_checksum})
+                           "state_checksum_after": before_checksum,
+                           "notification_status": "NOT_SENT"})
             _log(log_path, "complete", status="NO_DATA")
             _finish_record(paths, run_stamp, record); return record
         try:
             result = _process_transaction(paths, client, engine, old_bytes, observed,
                                           before_checksum, record, log_path,
                                           report_fn, save_fn)
+            _notify_result(notifier, result, log_path)
             _finish_record(paths, run_stamp, result)
             return result
         except Exception as error:
@@ -153,12 +160,15 @@ def run_daily(
             record["errors"] = [_safe_error(error)]
             record["state_checksum_after"] = hashlib.sha256(paths.state.read_bytes()).hexdigest()
             _log(log_path, "failure", error=_safe_error(error))
+            _notify_failure(notifier, record, observed, error, log_path,
+                            state_advanced=False)
             _finish_record(paths, run_stamp, record)
             raise
 
 
 def _process_transaction(paths, client, engine, old_bytes, observed, before_checksum,
                          record, log_path, report_fn, save_fn):
+    fill_offsets = {name: len(broker.fills) for name, broker in engine.brokers.items()}
     paths.bars.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=paths.base) as directory:
         temporary_batch = Path(directory) / "fetched.csv"
@@ -183,6 +193,16 @@ def _process_transaction(paths, client, engine, old_bytes, observed, before_chec
          first_timestamp=first.isoformat(), last_timestamp=last.isoformat())
     engine.process(read_bars_csv(batch_path), observed_at=observed,
                    max_staleness=timedelta(0))
+    new_fills = []
+    for strategy, broker in engine.brokers.items():
+        for fill in broker.fills[fill_offsets[strategy]:]:
+            new_fills.append({
+                "strategy": strategy, "side": fill.side, "symbol": fill.symbol,
+                "execution_timestamp": _iso(fill.execution_timestamp),
+                "quantity": fill.shares, "execution_price": fill.execution_price,
+                "transaction_cost": fill.transaction_cost,
+                "realized_pnl": fill.realized_pnl,
+            })
     backup = paths.history / f"state_{observed.strftime('%Y-%m-%dT%H%M%SZ')}_{before_checksum[:12]}.json"
     _publish_immutable(old_bytes, backup)
     try:
@@ -194,7 +214,11 @@ def _process_transaction(paths, client, engine, old_bytes, observed, before_chec
     record.update({"processing_status": "SUCCESS",
                    "new_last_processed_timestamp": _iso(engine.last_processed_timestamp),
                    "state_checksum_after": after_checksum,
-                   "state_backup_path": str(backup.relative_to(paths.repo_root))})
+                   "state_backup_path": str(backup.relative_to(paths.repo_root)),
+                   "processed_session": last.astimezone(_NY).date().isoformat(),
+                   "new_fills": new_fills, "new_fill_count": len(new_fills),
+                   "new_completed_trade_count": sum(
+                       fill["side"] == "SELL" for fill in new_fills)})
     _log(log_path, "state_committed", state_checksum_before=before_checksum,
          state_checksum_after=after_checksum)
     try:
@@ -208,6 +232,8 @@ def _process_transaction(paths, client, engine, old_bytes, observed, before_chec
         primary, shadow = report["strategies"]["EXP-001-primary"], report["strategies"]["EXP-008-shadow"]
         record.update({"primary_equity": primary["current_equity"],
                        "shadow_equity": shadow["current_equity"],
+                       "primary_cumulative_return": primary["cumulative_return"],
+                       "shadow_cumulative_return": shadow["cumulative_return"],
                        "primary_completed_trades": primary["completed_trades"],
                        "shadow_completed_trades": shadow["completed_trades"],
                        "transaction_costs": {"primary": primary["transaction_costs"],
@@ -224,6 +250,49 @@ def _process_transaction(paths, client, engine, old_bytes, observed, before_chec
         record["errors"] = [_safe_error(error)]
         _log(log_path, "reporting_failure", error=_safe_error(error))
     return record
+
+
+def _notify_result(notifier, record, log_path):
+    if record["processing_status"] != "SUCCESS":
+        _notify_failure(notifier, record,
+                        datetime.fromisoformat(record["observed_at"]),
+                        RuntimeError("; ".join(record.get("errors", [])) or
+                                     str(record["processing_status"])),
+                        log_path, state_advanced=True)
+        return
+    failures = []
+    messages = [success_message(record)]
+    messages.extend(trade_message(EXPERIMENT_ID, fill["strategy"], fill)
+                    for fill in record["new_fills"])
+    for message in messages:
+        try:
+            notifier.send(message)
+        except Exception as error:
+            failures.append(_safe_error(error))
+    if failures:
+        record["notification_status"] = "FAILED"
+        record["notification_errors"] = failures
+        _log(log_path, "slack_notification_failure", errors=failures,
+             trading_status="SUCCESS")
+    else:
+        record["notification_status"] = "SENT"
+        record["notification_count"] = len(messages)
+        _log(log_path, "slack_notifications_sent", count=len(messages))
+
+
+def _notify_failure(notifier, record, observed, error, log_path, *, state_advanced):
+    safe = _safe_error(error)
+    try:
+        notifier.send(failure_message(EXPERIMENT_ID, safe, _iso(observed),
+                                      state_advanced=state_advanced))
+        record["notification_status"] = "SENT"
+        _log(log_path, "slack_failure_notification_sent")
+    except Exception as notification_error:
+        notification_safe = _safe_error(notification_error)
+        record["notification_status"] = "FAILED"
+        record["notification_errors"] = [notification_safe]
+        _log(log_path, "slack_notification_failure", error=notification_safe,
+             trading_status=record.get("processing_status"))
 
 
 def _publish_immutable(content: bytes, path: Path, *, allow_identical: bool = False) -> None:
@@ -280,7 +349,7 @@ def _unique_path(directory, stem, suffix):
 
 def _safe_error(error):
     message = f"{type(error).__name__}: {error}"
-    for name in ("ALPACA_API_KEY", "ALPACA_SECRET_KEY"):
+    for name in ("ALPACA_API_KEY", "ALPACA_SECRET_KEY", "SLACK_WEBHOOK_URL"):
         secret = os.getenv(name)
         if secret: message = message.replace(secret, "[REDACTED]")
     return message
