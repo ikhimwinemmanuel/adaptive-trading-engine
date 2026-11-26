@@ -9,8 +9,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from contextlib import redirect_stdout
+from requests.exceptions import Timeout as RequestsTimeout
 
-from alpaca.trading.enums import QueryOrderStatus
+from alpaca.trading.enums import OrderSide, QueryOrderStatus, TimeInForce
 
 from trading_engine.broker.alpaca_paper import (
     CLIENT_ORDER_ID_LIMIT, AlpacaPaperBroker, PaperBrokerError,
@@ -23,7 +24,8 @@ CREDS = {"ALPACA_API_KEY": "unit-key", "ALPACA_SECRET_KEY": "unit-secret"}
 
 def account(status="ACTIVE"):
     return SimpleNamespace(status=status, equity="100000.25", buying_power="200000.50",
-                           currency="USD", trading_blocked=False, account_blocked=False)
+                           cash="100000.25", currency="USD", trading_blocked=False,
+                           account_blocked=False)
 
 
 def position(symbol="QQQ"):
@@ -43,7 +45,7 @@ def order(symbol="SPY", side="buy"):
 class FakeClient:
     def __init__(self):
         self.account = account(); self.positions = [position()]; self.orders = [order()]
-        self.filters = []
+        self.filters = []; self.submissions = []
 
     def get_account(self): return self.account
     def get_all_positions(self): return self.positions
@@ -51,7 +53,8 @@ class FakeClient:
     def get_order_by_id(self, value): return self.orders[0]
     def get_order_by_client_id(self, value): return self.orders[0]
 
-    def submit_order(self, *args, **kwargs): raise AssertionError("forbidden mutation")
+    def submit_order(self, *args, **kwargs):
+        self.submissions.append(kwargs["order_data"]); return self.orders[0]
     def cancel_orders(self, *args, **kwargs): raise AssertionError("forbidden mutation")
     def close_all_positions(self, *args, **kwargs): raise AssertionError("forbidden mutation")
 
@@ -126,11 +129,45 @@ class AlpacaPaperAdapterTests(unittest.TestCase):
         broker, _, _ = self.make()
         broker.verify_paper_environment(); broker.get_positions(); broker.get_open_orders()
 
-    def test_adapter_exposes_no_order_mutation_api(self):
+    def test_adapter_order_submission_is_disabled_by_default(self):
         broker, _, _ = self.make()
-        for name in ("submit_order", "cancel_orders", "replace_order", "close_position",
+        with self.assertRaisesRegex(PaperBrokerError, "not explicitly authorized"):
+            broker.submit_market_order(symbol="SPY", notional=Decimal("100"), side="BUY",
+                                       client_order_id="test")
+        for name in ("cancel_orders", "replace_order", "close_position",
                      "close_all_positions"):
             self.assertFalse(hasattr(broker, name))
+
+    def test_authorized_request_is_fractional_day_market_without_extended_hours(self):
+        broker, fake, _ = self.make()
+        broker.submit_market_order(symbol="spy", notional=Decimal("100.129"), side="BUY",
+                                   client_order_id="forward-003-test",
+                                   execution_authorized=True)
+        request = fake.submissions[0]
+        self.assertEqual(request.symbol, "SPY")
+        self.assertIsNone(request.qty)
+        self.assertEqual(request.notional, 100.12)
+        self.assertEqual(request.side, OrderSide.BUY)
+        self.assertEqual(request.time_in_force, TimeInForce.DAY)
+        self.assertFalse(request.extended_hours)
+
+    def test_authorized_sell_is_quantity_based_and_conservatively_rounded(self):
+        broker, fake, _ = self.make()
+        broker.submit_market_order(symbol="SPY", quantity=Decimal("1.1234567899"),
+                                   side="SELL", client_order_id="forward-003-sell",
+                                   execution_authorized=True)
+        request = fake.submissions[0]
+        self.assertEqual(request.qty, 1.123456789)
+        self.assertIsNone(request.notional)
+
+    def test_sdk_transport_timeout_is_exposed_for_client_id_reconciliation(self):
+        fake = FakeClient()
+        fake.submit_order = lambda **kwargs: (_ for _ in ()).throw(RequestsTimeout())
+        broker, _, _ = self.make(fake)
+        with self.assertRaises(TimeoutError):
+            broker.submit_market_order(symbol="SPY", notional=Decimal("100"), side="BUY",
+                                       client_order_id="forward-003-timeout",
+                                       execution_authorized=True)
 
     def test_broker_package_does_not_reference_forward_002(self):
         sources = "".join(path.read_text(encoding="utf-8")

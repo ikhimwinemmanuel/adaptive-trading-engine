@@ -6,13 +6,15 @@ import hashlib
 import os
 import re
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from typing import Callable
 
 from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import QueryOrderStatus
-from alpaca.trading.requests import GetOrdersRequest
+from alpaca.common.exceptions import APIError
+from alpaca.trading.enums import OrderSide, QueryOrderStatus, TimeInForce
+from alpaca.trading.requests import GetOrdersRequest, MarketOrderRequest
 from dotenv import load_dotenv
+from requests.exceptions import Timeout as RequestsTimeout
 
 from trading_engine.broker.models import AccountSnapshot, OrderSnapshot, PositionSnapshot
 
@@ -60,6 +62,7 @@ class AlpacaPaperBroker:
             return AccountSnapshot(
                 status=_enum(value.status), equity=_decimal(value.equity, "equity"),
                 buying_power=_decimal(value.buying_power, "buying power"),
+                cash=_decimal(value.cash, "cash"),
                 currency=str(value.currency), trading_blocked=bool(value.trading_blocked),
                 account_blocked=bool(value.account_blocked),
             )
@@ -103,6 +106,54 @@ class AlpacaPaperBroker:
             return _order(self.__client.get_order_by_client_id(client_order_id.strip()))
         except Exception:
             raise PaperBrokerError("Alpaca paper client-order request failed") from None
+
+    def find_order_by_client_order_id(self, client_order_id: str) -> OrderSnapshot | None:
+        """Return an existing order, distinguishing a true 404 from read failure."""
+        if not client_order_id or not client_order_id.strip():
+            raise ValueError("client_order_id is required")
+        try:
+            return _order(self.__client.get_order_by_client_id(client_order_id.strip()))
+        except APIError as error:
+            if error.status_code == 404:
+                return None
+            raise PaperBrokerError("Alpaca paper duplicate-order check failed") from None
+        except Exception:
+            raise PaperBrokerError("Alpaca paper duplicate-order check failed") from None
+
+    def submit_market_order(self, *, symbol: str, side: str,
+                            client_order_id: str,
+                            quantity: Decimal | None = None,
+                            notional: Decimal | None = None,
+                            execution_authorized: bool = False) -> OrderSnapshot:
+        """Submit only an explicitly authorized DAY paper market order."""
+        if execution_authorized is not True:
+            raise PaperBrokerError("paper order execution is not explicitly authorized")
+        normalized_side = str(side).upper()
+        if normalized_side not in {"BUY", "SELL"}:
+            raise ValueError("side must be BUY or SELL")
+        if normalized_side == "BUY" and (notional is None or quantity is not None):
+            raise ValueError("BUY market orders require notional and forbid quantity")
+        if normalized_side == "SELL" and (quantity is None or notional is not None):
+            raise ValueError("SELL market orders require quantity and forbid notional")
+        try:
+            request_notional = (None if notional is None else
+                                float(notional.quantize(Decimal("0.01"), rounding=ROUND_DOWN)))
+            request_quantity = (None if quantity is None else
+                                 float(quantity.quantize(Decimal("0.000000001"),
+                                                         rounding=ROUND_DOWN)))
+            request = MarketOrderRequest(
+                symbol=str(symbol).upper(), qty=request_quantity, notional=request_notional,
+                side=OrderSide.BUY if normalized_side == "BUY" else OrderSide.SELL,
+                time_in_force=TimeInForce.DAY, extended_hours=False,
+                client_order_id=client_order_id,
+            )
+            return _order(self.__client.submit_order(order_data=request))
+        except (PaperBrokerError, ValueError):
+            raise
+        except (TimeoutError, RequestsTimeout):
+            raise TimeoutError("Alpaca paper submission timed out") from None
+        except Exception:
+            raise PaperBrokerError("Alpaca paper order submission failed") from None
 
 
 def deterministic_client_order_id(

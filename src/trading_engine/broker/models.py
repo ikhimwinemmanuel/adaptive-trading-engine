@@ -12,6 +12,7 @@ class AccountSnapshot:
     status: str
     equity: Decimal
     buying_power: Decimal
+    cash: Decimal
     currency: str
     trading_blocked: bool
     account_blocked: bool
