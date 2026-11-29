@@ -46,12 +46,19 @@ class FakeClient:
     def __init__(self):
         self.account = account(); self.positions = [position()]; self.orders = [order()]
         self.filters = []; self.submissions = []
+        self.clock = SimpleNamespace(
+            timestamp=datetime(2026, 11, 24, 15, tzinfo=timezone.utc),
+            is_open=True,
+            next_open=datetime(2026, 11, 25, 14, 30, tzinfo=timezone.utc),
+            next_close=datetime(2026, 11, 24, 21, tzinfo=timezone.utc),
+        )
 
     def get_account(self): return self.account
     def get_all_positions(self): return self.positions
     def get_orders(self, filter=None): self.filters.append(filter); return self.orders
     def get_order_by_id(self, value): return self.orders[0]
     def get_order_by_client_id(self, value): return self.orders[0]
+    def get_clock(self): return self.clock
 
     def submit_order(self, *args, **kwargs):
         self.submissions.append(kwargs["order_data"]); return self.orders[0]
@@ -124,6 +131,13 @@ class AlpacaPaperAdapterTests(unittest.TestCase):
         self.assertEqual(broker.get_order("order-1").order_id, "order-1")
         self.assertEqual(broker.get_order_by_client_order_id("client-1").client_order_id,
                          "client-1")
+
+    def test_market_clock_is_normalized_without_mutation(self):
+        broker, fake, _ = self.make()
+        clock = broker.get_market_clock()
+        self.assertTrue(clock.is_open)
+        self.assertEqual(clock.timestamp, fake.clock.timestamp)
+        self.assertEqual(clock.next_close, fake.clock.next_close)
 
     def test_read_operations_never_invoke_mutation_methods(self):
         broker, _, _ = self.make()

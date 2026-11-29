@@ -16,7 +16,9 @@ from alpaca.trading.requests import GetOrdersRequest, MarketOrderRequest
 from dotenv import load_dotenv
 from requests.exceptions import Timeout as RequestsTimeout
 
-from trading_engine.broker.models import AccountSnapshot, OrderSnapshot, PositionSnapshot
+from trading_engine.broker.models import (
+    AccountSnapshot, MarketClockSnapshot, OrderSnapshot, PositionSnapshot,
+)
 
 CLIENT_ORDER_ID_LIMIT = 128
 _SAFE = re.compile(r"[^a-z0-9-]+")
@@ -90,6 +92,14 @@ class AlpacaPaperBroker:
             raise
         except Exception:
             raise PaperBrokerError("Alpaca paper open-orders request failed") from None
+
+    def get_market_clock(self) -> MarketClockSnapshot:
+        try:
+            value = self.__client.get_clock()
+            return MarketClockSnapshot(value.timestamp, bool(value.is_open),
+                                       value.next_open, value.next_close)
+        except Exception:
+            raise PaperBrokerError("Alpaca paper market-clock request failed") from None
 
     def get_order(self, order_id: str) -> OrderSnapshot:
         if not order_id or not order_id.strip():

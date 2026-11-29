@@ -62,6 +62,13 @@ class ExecutionPaths:
                    base / "execution.lock", base / "KILL_SWITCH",
                    root / "results/FORWARD-003-PAPER/reconciliation/latest.json")
 
+    @classmethod
+    def for_smoke_test(cls, root: Path) -> "ExecutionPaths":
+        base = root / "data/forward/FORWARD-003-PAPER-SMOKE"
+        return cls(base, base / "state/orders.json", base / "audit/orders.jsonl",
+                   base / "execution.lock", base / "KILL_SWITCH",
+                   root / "results/FORWARD-003-PAPER-SMOKE/reconciliation/latest.json")
+
 
 class PaperExecutionService:
     def __init__(self, broker: AlpacaPaperBroker, paths: ExecutionPaths, *,
@@ -192,6 +199,10 @@ class PaperExecutionService:
     def recover(self, *, now: datetime) -> dict[str, object]:
         """Restart recovery is the same fail-closed broker reconciliation."""
         return self.reconcile(now=now)
+
+    def read_local_state(self) -> dict[str, object]:
+        """Read durable local state without contacting Alpaca or mutating it."""
+        return self._load()
 
     def _risk_checks(self, state, intent):
         try:

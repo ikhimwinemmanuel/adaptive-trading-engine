@@ -42,3 +42,11 @@ class OrderSnapshot:
     filled_average_price: Decimal | None
     submitted_at: datetime | None
     filled_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class MarketClockSnapshot:
+    timestamp: datetime
+    is_open: bool
+    next_open: datetime
+    next_close: datetime
